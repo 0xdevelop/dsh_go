@@ -1,0 +1,17 @@
+[Unit]
+Description=dsh_go service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Restart=on-failure
+RestartSec=5s
+ExecStart=/dsh_go/dsh_go
+ExecStop=/bin/kill -TERM $MAINPID
+WorkingDirectory=/dsh_go
+LimitNOFILE=102400
+
+[Install]
+WantedBy=multi-user.target

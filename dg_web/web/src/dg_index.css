@@ -1,0 +1,30 @@
+:root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background:#f5f7fa; color:#172033; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:linear-gradient(145deg,#f8fafc,#edf2f7); }
+.dg-shell { width:min(820px,calc(100% - 40px)); margin:0 auto; padding:44px 0; }
+header,.dg-status-row,.dg-actions,.dg-grid,.dg-inline-form { display:flex; gap:16px; align-items:center; }
+header { justify-content:space-between; margin-bottom:24px; }
+h1,h2,p { margin-top:0; }
+h1 { font-size:28px; margin-bottom:0; }
+.dg-kicker { color:#335eea; font-size:12px; font-weight:800; letter-spacing:.16em; margin-bottom:6px; }
+.dg-card { background:#fff; border:1px solid #dde3ec; border-radius:14px; padding:24px; box-shadow:0 12px 30px rgba(36,49,77,.08); }
+form,label { display:grid; gap:8px; }
+form { gap:16px; }
+input,select,button { min-height:42px; border-radius:8px; border:1px solid #c8d0dc; padding:0 12px; font:inherit; }
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible { outline:3px solid rgba(51,94,234,.28); outline-offset:2px; }
+button { border-color:#335eea; background:#335eea; color:#fff; font-weight:700; cursor:pointer; }
+button:disabled { opacity:.55; cursor:wait; }
+.dg-secondary,.dg-quiet { color:#263553; border-color:#c8d0dc; background:#fff; }
+.dg-quiet { min-height:36px; }
+.dg-grid { align-items:end; margin:22px 0; }
+.dg-grid label { flex:1; }
+.dg-status-row { justify-content:space-between; }
+.dg-dot { width:12px; height:12px; border-radius:50%; background:#22a06b; box-shadow:0 0 0 5px #ddf5ea; }
+.dg-muted { color:#68758a; margin-bottom:0; }
+.dg-actions { flex-wrap:wrap; }
+details { margin-top:24px; border-top:1px solid #e3e8ef; padding-top:18px; }
+summary { cursor:pointer; font-weight:700; }
+.dg-inline-form { margin-top:14px; flex-wrap:wrap; }
+.dg-inline-form label { flex:1 1 180px; }
+#dg-message { margin-top:16px; color:#9c2f2f; min-height:24px; }
+@media (max-width:640px) { .dg-grid { display:grid; } .dg-actions button { width:100%; } }

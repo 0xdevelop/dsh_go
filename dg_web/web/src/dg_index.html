@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DeepSeek Harness Manager</title>
+  <link rel="stylesheet" href="/dg_index.css">
+</head>
+<body>
+  <main class="dg-shell">
+    <header>
+      <div>
+        <p class="dg-kicker">DSH GO</p>
+        <h1>DeepSeek Harness Manager</h1>
+      </div>
+      <button id="dg-logout" class="dg-quiet" hidden>退出登录</button>
+    </header>
+
+    <section id="dg-login" class="dg-card">
+      <h2>登录</h2>
+      <form id="dg-login-form">
+        <label>邮箱<input id="dg-email" type="email" autocomplete="username" required></label>
+        <label>密码<input id="dg-password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">登录管理服务</button>
+      </form>
+    </section>
+
+    <section id="dg-console" class="dg-card" hidden>
+      <div class="dg-status-row">
+        <div>
+          <h2 id="dg-user">当前账户</h2>
+          <p id="dg-status" class="dg-muted"></p>
+        </div>
+        <span class="dg-dot" aria-label="服务运行中"></span>
+      </div>
+
+      <div class="dg-grid">
+        <label>租户<select id="dg-tenant"></select></label>
+        <label>工作区<select id="dg-workspace"></select></label>
+      </div>
+      <div class="dg-actions">
+        <button id="dg-open">启动并打开原版 DSH</button>
+        <button id="dg-stop" class="dg-secondary">停止当前 DSH</button>
+      </div>
+
+      <details>
+        <summary>团队空间</summary>
+        <form id="dg-tenant-form" class="dg-inline-form">
+          <label>团队租户名称<input id="dg-tenant-name" required></label>
+          <button type="submit" class="dg-secondary">创建租户</button>
+        </form>
+        <form id="dg-workspace-form" class="dg-inline-form">
+          <label>工作区名称<input id="dg-workspace-name" required></label>
+          <label>相对路径<input id="dg-workspace-path" placeholder="例如 team-project" required></label>
+          <button type="submit" class="dg-secondary">创建工作区</button>
+        </form>
+        <form id="dg-member-form" class="dg-inline-form">
+          <label>用户 ID<input id="dg-member-user-id" autocomplete="off" required></label>
+          <label>权限
+            <select id="dg-member-role">
+              <option value="member">成员</option>
+              <option value="viewer">只读</option>
+              <option value="admin">管理员</option>
+            </select>
+          </label>
+          <button type="submit" class="dg-secondary">添加或更新成员</button>
+        </form>
+      </details>
+    </section>
+
+    <p id="dg-message" role="status" aria-live="polite" aria-atomic="true"></p>
+  </main>
+  <script type="module" src="/dg_index.js"></script>
+</body>
+</html>

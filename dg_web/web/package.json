@@ -1,0 +1,8 @@
+{
+  "name": "dg-manager-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run dg_build.ts"
+  }
+}

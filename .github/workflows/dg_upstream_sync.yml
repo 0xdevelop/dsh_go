@@ -1,0 +1,83 @@
+name: DG Upstream Sync
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with upstream
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.10'
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Select latest DSH release tag
+        id: upstream
+        shell: bash
+        run: |
+          git -C deepseek-harness fetch origin master --tags
+          current=$(git -C deepseek-harness rev-parse HEAD)
+          latest_tag=$(git -C deepseek-harness tag --merged origin/master --list 'dsh-v*' --sort=-version:refname | head -n1)
+          test -n "${latest_tag}"
+          latest_commit=$(git -C deepseek-harness rev-list -n1 "${latest_tag}")
+          echo "tag=${latest_tag}" >> "${GITHUB_OUTPUT}"
+          echo "changed=$([[ "${current}" == "${latest_commit}" ]] && echo false || echo true)" >> "${GITHUB_OUTPUT}"
+          if [[ "${current}" != "${latest_commit}" ]]; then
+            git -C deepseek-harness checkout --detach "${latest_commit}"
+          fi
+
+      - name: Build and test upstream diff
+        if: steps.upstream.outputs.changed == 'true'
+        run: ./build.sh test
+
+      - name: Run integration tests
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          TMPDIR: ${{ github.workspace }}/tmp/go-tmp
+          GOTMPDIR: ${{ github.workspace }}/tmp/go-tmp
+          GOCACHE: ${{ github.workspace }}/tmp/go-cache
+          GOMODCACHE: ${{ github.workspace }}/tmp/go-mod-cache
+        run: go test -count=1 ./...
+
+      - name: Open tested submodule update PR
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DG_TAG: ${{ steps.upstream.outputs.tag }}
+        shell: bash
+        run: |
+          branch="codex/dg-upstream-${DG_TAG//[^a-zA-Z0-9._-]/-}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add deepseek-harness
+          git commit -m "chore: sync DSH to ${DG_TAG}"
+          git push --set-upstream origin "${branch}"
+          gh pr create \
+            --base main \
+            --head "${branch}" \
+            --title "chore: sync DSH to ${DG_TAG}" \
+            --body "Pinned upstream update to ${DG_TAG}. The upstream build, wrapper build, and embedded-runtime integration tests passed before this PR was opened."

@@ -2,7 +2,7 @@
 set -e
 
 project_path=$(cd "$(dirname "$0")" && pwd)
-web_path="${project_path}/test_ui/web"
+web_path="${project_path}/dg_test_ui/dg_web"
 bun_tmp_path="${project_path}/tmp/test-ui-bun-tmp"
 bun_cache_path="${project_path}/tmp/test-ui-bun-cache"
 

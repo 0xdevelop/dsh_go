@@ -37,11 +37,27 @@ jobs:
           bodyFile: changelog/${{ env.LATEST_TAG }}.md
 
   Build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            desktop: '0'
+          - os: ubuntu-latest
+            desktop: '1'
+          - os: macos-latest
+            desktop: '1'
+          - os: windows-latest
+            desktop: '1'
+    runs-on: ${{ matrix.os }}
     needs: release
+    env:
+      DG_DESKTOP: ${{ matrix.desktop }}
     steps:
       - name: CheckOut
         uses: actions/checkout@v6
+        with:
+          submodules: recursive
 
       - name: Set APP_VERSION env
         run: echo APP_VERSION=$(echo ${GITHUB_REF} | rev | cut -d'/' -f 1 | rev ) >> ${GITHUB_ENV}
@@ -49,25 +65,68 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
-          go-version: '>=1.25.0'
+          go-version: '1.26.10'
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - name: Build Project
-        shell: /usr/bin/bash -e {0}
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
         run: |
-          chmod a+x ./build.sh \
-          && bash ./build.sh \
-          && bash ./build.sh test
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config
+          if [[ "${DG_DESKTOP}" == "1" ]]; then
+            sudo apt-get install -y libx11-dev libxext-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libxft-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev
+          fi
+
+      - name: Install Mesa For Windows
+        if: runner.os == 'Windows'
+        uses: f3d-app/install-mesa-windows-action@v1
+        with:
+          path: ${{ github.workspace }}/mesa
+
+      - name: Set up MSYS2 environment
+        if: runner.os == 'Windows'
+        run: |
+          choco install msys2 imagemagick -y
+          refreshenv
+          C:\tools\msys64\usr\bin\bash -lc "pacman -Syu --noconfirm"
+          C:\tools\msys64\usr\bin\bash -lc "pacman -S --noconfirm base-devel mingw-w64-x86_64-toolchain git zip"
+          echo "C:\tools\msys64\usr\bin;C:\tools\msys64\mingw64\bin;${{ github.workspace }}\mesa;$env:PATH" | Out-File -Encoding ASCII -Append $env:GITHUB_PATH
+
+      - name: Build Project
+        shell: bash
+        run: |
+          chmod a+x ./build.sh
+          bash ./build.sh
+          DG_SKIP_UPSTREAM_BUILD=1 bash ./build.sh test
+
+      - name: Run Go tests with embedded runtime
+        shell: bash
+        run: |
+          TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" GOCACHE="$PWD/tmp/go-cache" GOMODCACHE="$PWD/tmp/go-mod-cache" go test -count=1 ./...
+          if [[ "${DG_DESKTOP}" == "1" && "${RUNNER_OS}" == "Linux" ]]; then
+            TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" GOCACHE="$PWD/tmp/go-cache" GOMODCACHE="$PWD/tmp/go-mod-cache" go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
+          fi
 
       - name: Upload binaries
         id: upload_file_to_release
         uses: george012/upload_github_release_assets_action@latest
         with:
           path: ./build/upload_tmp_dir/*.zip
+
+      - name: Upload mac disk image
+        if: runner.os == 'macOS'
+        uses: george012/upload_github_release_assets_action@latest
+        with:
+          path: ./build/upload_tmp_dir/*.dmg
 
   RemoveOldRelease:
     runs-on: ubuntu-latest

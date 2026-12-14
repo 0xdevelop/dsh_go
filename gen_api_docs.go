@@ -1,8 +1,6 @@
 //go:build ignore
 
-// gen_api_docs.go 是 build-tag 隔离的文档生成器（与 tools.go 同款隔离方式，不属于任何包、
-// 不进任何构建），只由根目录 gen_api_docs.sh 经 `go run gen_api_docs.go [version]` 调用。
-// 它从 api_supported_methods 方法注册表生成对外文档 docs/api_methods.md；生成物禁止手改。
+// 从方法注册表生成 dg_docs/api_methods.md，由 gen_api_docs.sh 调用。
 package main
 
 import (
@@ -13,22 +11,22 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/0xdevelop/dsh_go/ability"
-	"github.com/0xdevelop/dsh_go/api/api_error_code"
-	"github.com/0xdevelop/dsh_go/api/api_supported_methods"
-	"github.com/0xdevelop/dsh_go/config"
+	"github.com/0xdevelop/dsh_go/dg_ability"
+	"github.com/0xdevelop/dsh_go/dg_api/dg_api_error_code"
+	"github.com/0xdevelop/dsh_go/dg_api/dg_api_supported_methods"
+	"github.com/0xdevelop/dsh_go/dg_config"
 )
 
-const methodsDocPath = "docs/api_methods.md"
+const methodsDocPath = "dg_docs/api_methods.md"
 
 func main() {
-	version := config.ProjectVersion
+	version := dg_config.ProjectVersion
 	if len(os.Args) > 1 && os.Args[1] != "" {
 		version = os.Args[1]
 	}
 
-	ability.LoadAbilityAPIMethods()
-	methods := api_supported_methods.Methods()
+	dg_ability.LoadAbilityAPIMethods()
+	methods := dg_api_supported_methods.Methods()
 	if len(methods) == 0 {
 		fail("method registry is empty")
 	}
@@ -47,15 +45,15 @@ func fail(message string) {
 	os.Exit(1)
 }
 
-// docSection 是生成文档的一个 H1 编号节：固定说明节、独立方法节（如 test）或功能域分组节。
+// docSection 表示文档的一级章节。
 type docSection struct {
 	title        string
 	fixedBody    string
-	singleMethod *api_supported_methods.SupportedMethod
-	methods      []api_supported_methods.SupportedMethod
+	singleMethod *dg_api_supported_methods.SupportedMethod
+	methods      []dg_api_supported_methods.SupportedMethod
 }
 
-func writeMethodsDoc(methods []api_supported_methods.SupportedMethod, version string) error {
+func writeMethodsDoc(methods []dg_api_supported_methods.SupportedMethod, version string) error {
 	errorCodeTable, err := renderErrorCodeTable()
 	if err != nil {
 		return err
@@ -82,7 +80,6 @@ func writeMethodsDoc(methods []api_supported_methods.SupportedMethod, version st
 		group.methods = append(group.methods, method)
 	}
 
-	// 不生成 TOC 块：目录职责在渲染端（IDE 大纲 / docs_api 页左侧分类树），编号 H1/H2 承担结构。
 	var doc strings.Builder
 	fmt.Fprintf(
 		&doc,
@@ -108,7 +105,7 @@ func writeMethodsDoc(methods []api_supported_methods.SupportedMethod, version st
 	return os.WriteFile(methodsDocPath, []byte(doc.String()), 0644)
 }
 
-func renderMethodBody(doc *strings.Builder, method *api_supported_methods.SupportedMethod) error {
+func renderMethodBody(doc *strings.Builder, method *dg_api_supported_methods.SupportedMethod) error {
 	if method.Description != "" {
 		doc.WriteString("\n")
 		doc.WriteString(method.Description)
@@ -132,9 +129,8 @@ func renderMethodBody(doc *strings.Builder, method *api_supported_methods.Suppor
 	return nil
 }
 
-// renderArgumentsExample 从 InputSchema 生成 arguments 传参举例：只展开必填字段
-// （enum 取首值、date-time 给样例、其余用 <字段名> 占位），可选字段单独列名。
-func renderArgumentsExample(doc *strings.Builder, method *api_supported_methods.SupportedMethod) error {
+// renderArgumentsExample 生成必填参数示例及可选字段列表。
+func renderArgumentsExample(doc *strings.Builder, method *dg_api_supported_methods.SupportedMethod) error {
 	properties, ok := method.InputSchema["properties"].(map[string]interface{})
 	if !ok || len(properties) == 0 {
 		return nil
@@ -175,7 +171,7 @@ func renderArgumentsExample(doc *strings.Builder, method *api_supported_methods.
 	return nil
 }
 
-// examplePlaceholder 按字段 schema 造举例值：enum 取首值、date-time 给固定样例、其余 <字段名> 占位。
+// examplePlaceholder 生成字段示例值。
 func examplePlaceholder(name string, rawPropertySchema interface{}) interface{} {
 	propertySchema, ok := rawPropertySchema.(map[string]interface{})
 	if !ok {
@@ -201,15 +197,15 @@ func renderErrorCodeTable() (string, error) {
 | 0 | 成功 |
 `)
 	for _, definedError := range []error{
-		api_error_code.ErrMethodNotFound,
-		api_error_code.ErrMethodNotSupported,
-		api_error_code.ErrInvalidArguments,
-		api_error_code.ErrPermissionDenied,
-		api_error_code.ErrVerifyCodeDeliveryFailed,
+		dg_api_error_code.ErrMethodNotFound,
+		dg_api_error_code.ErrMethodNotSupported,
+		dg_api_error_code.ErrInvalidArguments,
+		dg_api_error_code.ErrPermissionDenied,
+		dg_api_error_code.ErrVerifyCodeDeliveryFailed,
 	} {
-		businessError, ok := api_error_code.As(definedError)
+		businessError, ok := dg_api_error_code.As(definedError)
 		if !ok {
-			return "", fmt.Errorf("business error is not an api_error_code.Error: %v", definedError)
+			return "", fmt.Errorf("business error is not an dg_api_error_code.Error: %v", definedError)
 		}
 		fmt.Fprintf(&table, "| %d | %s |\n", businessError.Code, businessError.Message)
 	}

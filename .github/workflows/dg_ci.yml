@@ -1,0 +1,46 @@
+name: DG Compatibility
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with upstream
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.10'
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build pinned upstream and wrapper
+        run: ./build.sh test
+
+      - name: Run Go tests with embedded runtime
+        env:
+          TMPDIR: ${{ github.workspace }}/tmp/go-tmp
+          GOTMPDIR: ${{ github.workspace }}/tmp/go-tmp
+          GOCACHE: ${{ github.workspace }}/tmp/go-cache
+          GOMODCACHE: ${{ github.workspace }}/tmp/go-mod-cache
+        run: go test -count=1 ./...
+
+      - name: Verify unchanged upstream source
+        run: test -z "$(git -C deepseek-harness status --short)"

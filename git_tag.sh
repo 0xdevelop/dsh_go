@@ -2,9 +2,9 @@
 
 set -e
 
-ProductName=$(grep ProjectName ./config/config.go | awk -F '"' '{print $2}' | sed 's/\"//g')
+ProductName=$(grep ProjectName ./dg_config/dg_config.go | awk -F '"' '{print $2}' | sed 's/\"//g')
 Product_version_key="ProjectVersion"
-VersionFile=./config/config.go
+VersionFile=./dg_config/dg_config.go
 
 CURRENT_VERSION=$(grep ${Product_version_key} $VersionFile | awk -F '"' '{print $2}' | sed 's/\"//g')
 

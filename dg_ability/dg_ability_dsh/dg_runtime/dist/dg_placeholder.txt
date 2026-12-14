@@ -1,0 +1,1 @@
+build.sh generates the platform runtime archive in this directory before go build.

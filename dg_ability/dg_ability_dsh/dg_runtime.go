@@ -198,7 +198,7 @@ func (m *DGManager) dgRuntimeCommand() (string, []string, error) {
 	if embedded {
 		return command, append(arguments, m.cfg.RuntimeArguments...), nil
 	}
-	root, err := filepath.Abs("deepseek-harness")
+	root, err := filepath.Abs(filepath.Join("tmp", "deepseek-harness"))
 	if err != nil {
 		return "", nil, err
 	}

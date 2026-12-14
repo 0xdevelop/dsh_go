@@ -87,6 +87,6 @@ PostgreSQL 走 gtbox `gtbox_orm_postgres`：`New`、`PostgresDB`、`Close`。驱
 
 ## 本实例
 
-- 上游 DeepSeek Harness 留在仓库根 `deepseek-harness`。`dg_frontend` 只承接其已构建的 Web 页面：`dg_frontend/dg_scripts/dg_build.ts` 把 `deepseek-harness/apps/web/dist` 复制到 `dg_frontend/dist`，由 Go embed 托管。该包只导出 `dist`，不作为可一行 import 的库，也不把整个子模块搬进 `dg_frontend`。
+- 上游 DeepSeek Harness 不入仓。`build_deepseek-harness.sh` 按固定版本克隆到 `tmp/deepseek-harness`，构建后删除源码树。`dg_frontend` 只承接其已构建的 Web 页面：`dg_frontend/dg_scripts/dg_build.ts` 把 `tmp/deepseek-harness/apps/web/dist` 复制到 `dg_frontend/dist`，由 Go embed 托管。该包只导出 `dist`，不作为可一行 import 的库。
 - 程序默认主库是 SQLite。任务在 MySQL 上用 `FOR UPDATE SKIP LOCKED` 认领；在 SQLite 上用单连接事务认领。用户、验证码收件人和任务载荷字段使用 `serializer:dg_encryption`。
 - 管理端 `dg_web` 使用 `apiPortDefault + 5`，前端页面使用 `apiPortDefault + 6`。原版 Harness 进程端口仍由上游配置决定。

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const frontendDir = join(import.meta.dir, "..");
 const frontendDist = join(frontendDir, "dist");
-const harnessDist = join(frontendDir, "..", "deepseek-harness", "apps", "web", "dist");
+const harnessDist = join(frontendDir, "..", "tmp", "deepseek-harness", "apps", "web", "dist");
 
 await rm(frontendDist, { recursive: true, force: true });
 await cp(harnessDist, frontendDist, {

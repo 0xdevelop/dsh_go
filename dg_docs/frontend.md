@@ -9,7 +9,7 @@
 
 # 1. 前端定位与边界
 
-`dg_frontend` 托管 DeepSeek Harness 的 Web 构建产物。构建脚本把仓库根 `deepseek-harness/apps/web/dist` 复制到 `dg_frontend/dist`，Go 只提供这些静态文件，不代理 Harness 进程，也不把上游子模块放进本目录。未知 GET 路径回退到 `index.html`。
+`dg_frontend` 托管 DeepSeek Harness 的 Web 构建产物。构建脚本把 `tmp/deepseek-harness/apps/web/dist` 复制到 `dg_frontend/dist`，Go 只提供这些静态文件，不代理 Harness 进程，也不把上游源码放进本目录。未知 GET 路径回退到 `index.html`。
 
 # 2. 配置与启动
 

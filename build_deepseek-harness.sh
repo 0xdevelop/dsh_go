@@ -5,9 +5,11 @@ project_root=$(cd "$(dirname "$0")" && pwd)
 cd "${project_root}"
 
 dg_tmp="${project_root}/tmp"
-dg_upstream="${project_root}/deepseek-harness"
+dg_upstream="${dg_tmp}/deepseek-harness"
 dg_runtime_dir="${dg_tmp}/dg_dsh_runtime"
 dg_archive="${project_root}/dg_ability/dg_ability_dsh/dg_runtime/dist/dg_dsh_runtime.tar.gz"
+dg_upstream_url="git@github.com:deepseek-ai/deepseek-harness.git"
+dg_upstream_ref="dsh-v0.3.0-rc.2"
 
 mkdir -p \
     "${dg_tmp}/corepack" \
@@ -25,9 +27,8 @@ if [[ "${DG_SKIP_UPSTREAM_BUILD:-0}" == "1" && -f "${dg_archive}" ]]; then
     exit 0
 fi
 
-if [[ ! -f "${dg_upstream}/package.json" ]]; then
-    git submodule update --init --recursive -- deepseek-harness
-fi
+rm -rf "${dg_upstream}"
+git clone --depth 1 --branch "${dg_upstream_ref}" "${dg_upstream_url}" "${dg_upstream}"
 
 (
     cd "${dg_upstream}"
@@ -48,7 +49,7 @@ fi
     corepack pnpm run build
 )
 
-rm -rf "${dg_tmp}/dsh-runtime-stage" "${dg_runtime_dir}"
+rm -rf "${dg_runtime_dir}"
 TMPDIR="${dg_tmp}/dg-bun-tmp" \
 BUN_INSTALL_CACHE_DIR="${dg_tmp}/dg-bun-cache" \
 XDG_CACHE_HOME="${dg_tmp}/xdg-cache" \

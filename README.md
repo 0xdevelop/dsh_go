@@ -1,9 +1,6 @@
 # deepseek-harness-go
 deepseek-harness golang shell runtime
 
-# Dev
-```shell
-git submodule foreach --recursive 'git reset --hard && git clean -ffdx' && git submodule sync --recursive && git submodule update --init --recursive --force
-```
+上游源码不入仓。`./build_prepare.sh` 按固定版本克隆、构建，编完删除源码树。
 
-[DSH 功能与验收进度](docs/dg_ability_dsh.md)
+[DSH 功能与验收进度](dg_docs/ability_dsh.md)

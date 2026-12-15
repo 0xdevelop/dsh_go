@@ -106,25 +106,33 @@ jobs:
           install: git util-linux make mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
 
       - name: Build Project
-        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
-        run: |
+        if: runner.os != 'Windows'
+        shell: bash
+        run: &build-packages |
           set -e
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            command -v flock windres magick 7z
-            uname -sm
-          fi
           chmod a+x ./build.sh
           bash ./build.sh
           bash ./build.sh test
 
+      - name: Build Windows packages
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: *build-packages
+
       - name: Run Go tests with embedded runtime
-        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
-        run: |
+        if: runner.os != 'Windows'
+        shell: bash
+        run: &test-packages |
           set -e
           TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 ./...
           if [[ "${DG_DESKTOP}" == "1" && "${RUNNER_OS}" == "Linux" ]]; then
             TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
           fi
+
+      - name: Run Windows Go tests with embedded runtime
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: *test-packages
 
       - name: Upload release and test packages
         shell: bash

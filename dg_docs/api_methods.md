@@ -1,4 +1,4 @@
-> 本文件由 `gen_api_docs.sh` 从方法注册表生成（v0.0.1，共 23 个方法），禁止手改；新增方法后重新执行生成。
+> 本文件由 `gen_api_docs.sh` 从方法注册表生成（v0.0.2，共 23 个方法），禁止手改；新增方法后重新执行生成。
 
 # 1. 统一调用方式
 
@@ -349,10 +349,10 @@
 `arguments` 传参举例（仅含必填字段）：
 
 ```json
-{
-  "jwt_token": "<jwt_token>"
-}
+{}
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -361,14 +361,12 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
     }
   },
-  "required": [
-    "jwt_token"
-  ],
   "type": "object"
 }
 ```
@@ -380,10 +378,10 @@
 `arguments` 传参举例（仅含必填字段）：
 
 ```json
-{
-  "jwt_token": "<jwt_token>"
-}
+{}
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -392,14 +390,12 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
     }
   },
-  "required": [
-    "jwt_token"
-  ],
   "type": "object"
 }
 ```
@@ -445,10 +441,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "nick_name": "<nick_name>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -457,6 +454,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -468,7 +466,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "nick_name"
   ],
   "type": "object"
@@ -485,10 +482,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "task_id": "<task_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -497,6 +495,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -508,7 +507,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "task_id"
   ],
   "type": "object"
@@ -522,10 +520,10 @@
 `arguments` 传参举例（仅含必填字段）：
 
 ```json
-{
-  "jwt_token": "<jwt_token>"
-}
+{}
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -534,14 +532,12 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
     }
   },
-  "required": [
-    "jwt_token"
-  ],
   "type": "object"
 }
 ```
@@ -554,10 +550,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "task_id": "<task_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -566,6 +563,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -577,7 +575,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "task_id"
   ],
   "type": "object"
@@ -593,10 +590,10 @@
 `arguments` 传参举例（仅含必填字段）：
 
 ```json
-{
-  "jwt_token": "<jwt_token>"
-}
+{}
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -605,14 +602,12 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
     }
   },
-  "required": [
-    "jwt_token"
-  ],
   "type": "object"
 }
 ```
@@ -625,10 +620,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "name": "<name>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -637,6 +633,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -647,7 +644,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "name"
   ],
   "type": "object"
@@ -662,12 +658,13 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "role": "<role>",
   "tenant_id": "<tenant_id>",
   "user_id": "<user_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -676,6 +673,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -694,7 +692,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "tenant_id",
     "user_id",
     "role"
@@ -711,10 +708,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "tenant_id": "<tenant_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -723,6 +721,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -733,7 +732,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "tenant_id"
   ],
   "type": "object"
@@ -748,12 +746,13 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "name": "<name>",
   "relative_path": "<relative_path>",
   "tenant_id": "<tenant_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -762,6 +761,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -780,7 +780,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "tenant_id",
     "name",
     "relative_path"
@@ -797,11 +796,12 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "tenant_id": "<tenant_id>",
   "workspace_id": "<workspace_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -810,6 +810,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -824,7 +825,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "tenant_id",
     "workspace_id"
   ],
@@ -840,10 +840,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "runtime_id": "<runtime_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -852,6 +853,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -862,7 +864,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "runtime_id"
   ],
   "type": "object"
@@ -877,10 +878,11 @@
 
 ```json
 {
-  "jwt_token": "<jwt_token>",
   "runtime_id": "<runtime_id>"
 }
 ```
+
+可选字段：`jwt_token`。
 
 `arguments` JSON Schema（约束说明，非请求体；`required` 数组 = 必填字段清单）：
 
@@ -889,6 +891,7 @@
   "additionalProperties": false,
   "properties": {
     "jwt_token": {
+      "description": "门禁凭证（JWT 或 API key）。请求已带 HTTP Authorization: Bearer 头时省略；显式传入则优先于头。",
       "maxLength": 8192,
       "minLength": 1,
       "type": "string"
@@ -899,7 +902,6 @@
     }
   },
   "required": [
-    "jwt_token",
     "runtime_id"
   ],
   "type": "object"

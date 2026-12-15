@@ -106,7 +106,7 @@ jobs:
           install: git util-linux make mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
 
       - name: Build Project
-        shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
         run: |
           set -e
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -118,7 +118,7 @@ jobs:
           bash ./build.sh test
 
       - name: Run Go tests with embedded runtime
-        shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
         run: |
           set -e
           TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 ./...

@@ -4,8 +4,6 @@ package dg_ability_dsh
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,86 +15,55 @@ import (
 	"github.com/george012/gtbox/gtbox_log"
 )
 
-func dgAcquireRuntimeLock(dataRoot string) (*os.File, int, string, error) {
-	file, err := os.OpenFile(filepath.Join(dataRoot, "dsh.lock"), os.O_CREATE|os.O_RDWR, 0600)
+func dgAcquireRuntimeLock(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, err
 	}
 	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = file.Close()
-		return nil, 0, "", errors.New("DG runtime is already running")
+		return nil, errors.New("DG runtime is already running")
 	}
-	raw, _ := io.ReadAll(file)
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	pid := 0
-	url := ""
-	if len(lines) > 0 {
-		pid, _ = strconv.Atoi(strings.TrimSpace(lines[0]))
-	}
-	if len(lines) > 1 {
-		url = strings.TrimSpace(lines[1])
-	}
-	return file, pid, url, nil
+	return file, nil
 }
 
-func dgWriteRuntimeOwner(file *os.File, pid int, url string) error {
-	if file == nil || pid <= 1 {
-		return nil
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	if err := file.Truncate(0); err != nil {
-		return err
-	}
-	_, err := fmt.Fprintf(file, "%d\n%s\n", pid, url)
-	return err
-}
-
-func dgReleaseRuntimeLock(file *os.File) {
-	if file == nil {
-		return
-	}
-	_ = file.Truncate(0)
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	_ = file.Close()
-}
-
-func dgOwnedRuntimeCommand(pid int) bool {
+func dgOwnedRuntimeCommand(pid int, dataRoot string) bool {
 	if pid <= 1 {
 		return false
 	}
-	command, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output()
+	command, err := exec.Command("ps", "-ww", "-p", strconv.Itoa(pid), "-o", "command=").Output()
 	if err != nil {
 		return false
 	}
-	line := string(command)
-	return strings.Contains(line, "dg_dsh/runtime") && strings.Contains(line, "bin/node") && strings.Contains(line, "lib/bin.js")
+	root := filepath.Join(dataRoot, "runtime") + "/"
+	digest, _, _ := strings.Cut(strings.TrimPrefix(string(command), root), "/")
+	if !dgRuntimeTreeName(digest) {
+		return false
+	}
+	base := root + digest
+	return strings.HasPrefix(string(command), base+"/bin/node "+base+"/lib/bin.js ")
 }
 
 func dgProcessAlive(pid int) bool {
-	if pid <= 1 {
-		return false
-	}
-	return syscall.Kill(pid, 0) == nil
+	return pid > 1 && syscall.Kill(pid, 0) == nil
 }
 
-func dgStopOwnedPID(pid int) {
-	if !dgOwnedRuntimeCommand(pid) {
+func dgStopOwnedPID(pid int, dataRoot string) {
+	if !dgOwnedRuntimeCommand(pid, dataRoot) {
 		return
 	}
 	gtbox_log.LogInfof("stop owned DG runtime pid=%d", pid)
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	_ = syscall.Kill(pid, syscall.SIGTERM)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
+		if !dgProcessAlive(pid) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	if dgOwnedRuntimeCommand(pid, dataRoot) {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	}
 }
 
 func dgPrepareCommand(command *exec.Cmd) {

@@ -1,7 +1,6 @@
 package dg_ability_dsh
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"sync"
@@ -16,6 +15,8 @@ type DGManager struct {
 	workspaceRoot string
 	localURL      string
 
+	runtimeMu   sync.Mutex // 串行启动、停止和关闭，等待进程时不持有 mu。
+	shutdown    chan struct{}
 	mu          sync.RWMutex
 	runtimes    map[string]*DGRuntime
 	runtimeLock *os.File
@@ -32,10 +33,9 @@ type DGRuntime struct {
 	StartedAt   time.Time `json:"started_at"`
 
 	command  *exec.Cmd
-	ownedPID int
-	cancel   context.CancelFunc
-	done     chan error
-	stop     sync.Once
+	ownedPID int // 仅用于接管的进程。
+	done     chan struct{}
+	exitErr  error
 }
 
 type DGStatus struct {

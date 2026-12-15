@@ -8,14 +8,22 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Check latest DSH tag
         shell: bash
         run: |
-          latest_tag=$(git ls-remote --tags --refs git@github.com:deepseek-ai/deepseek-harness.git 'dsh-v*' \
+          upstream=$(sed -nE 's/^dg_upstream_url="([^"]+)".*/\1/p' build_deepseek-harness.sh)
+          pinned=$(sed -nE 's/^dg_upstream_ref="([^"]+)".*/\1/p' build_deepseek-harness.sh)
+          test -n "${upstream}"
+          test -n "${pinned}"
+          latest_tag=$(git ls-remote --tags --refs "${upstream}" 'dsh-v*' \
             | awk '{print $2}' | sed 's#refs/tags/##' | sort -V | tail -n1)
           test -n "${latest_tag}"
-          pinned=$(sed -nE 's/^dg_upstream_ref="([^"]+)".*/\1/p' build_deepseek-harness.sh)
           echo "latest=${latest_tag}"
           echo "pinned=${pinned}"
           if [[ "${latest_tag}" == "${pinned}" ]]; then

@@ -189,11 +189,6 @@ func DGRuntimeGet(ctx context.Context, input interface{}) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	if run.TenantID != "" {
-		if _, err = m.dgRequireRole(ctx, run.TenantID, user.UserID, "member"); err != nil {
-			return nil, err
-		}
-	}
 	return map[string]interface{}{"runtime": run, "target_url": run.TargetURL}, nil
 }
 
@@ -210,12 +205,14 @@ func DGRuntimeStop(ctx context.Context, input interface{}) (interface{}, error) 
 	if err != nil {
 		return nil, err
 	}
+	m.runtimeMu.Lock()
+	defer m.runtimeMu.Unlock()
 	run, err := m.dgRuntimeForUser(ctx, p["runtime_id"].(string), user.UserID)
 	if err != nil {
 		return nil, err
 	}
 	m.dgStopRuntime(run)
-	if dgRuntimeProcessAlive(run) {
+	if m.dgRuntimeProcessAlive(run) {
 		return nil, errors.New("原版 DSH 没有停下来")
 	}
 	return map[string]interface{}{"stopped": true}, nil

@@ -36,6 +36,4 @@ jobs:
         env:
           TMPDIR: ${{ github.workspace }}/tmp/go-tmp
           GOTMPDIR: ${{ github.workspace }}/tmp/go-tmp
-          GOCACHE: ${{ github.workspace }}/tmp/go-cache
-          GOMODCACHE: ${{ github.workspace }}/tmp/go-mod-cache
         run: go test -count=1 ./...

@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## 3.6. dsh.runtime.start
 
-校验调用者对所选工作区的权限后，返回这一份原版运行时的地址。不另起进程。
+校验工作区权限后，复用服务启动的原版实例；没有存活实例时才启动工作区实例。已有工作区实例仅允许同一用户在同一租户、同一工作区复用，不另起第二个进程。
 
 ```json
 {"tenant_id":"tenant-id","workspace_id":"workspace-id"}
@@ -115,7 +115,7 @@ sequenceDiagram
 {"runtime_id":"runtime-id"}
 ```
 
-- 同时检查运行时所属用户与当前租户角色；不能仅凭 runtime_id 获得访问权。
+- 读取和停止工作区实例均须匹配所属用户，并复查当前租户角色至少为 member；不能仅凭 runtime_id 获得访问权。服务启动的默认实例不绑定管理账户，管理端读取和停止仍要求调用者在至少一个租户中具备 member 或更高权限。
 
 ## 3.8. dsh.runtime.stop
 

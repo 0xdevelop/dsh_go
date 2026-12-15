@@ -3,16 +3,17 @@ package dg_ability_dsh
 import (
 	"context"
 	"errors"
-	"time"
-
 	"fmt"
-	"github.com/google/uuid"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/0xdevelop/dsh_go/dg_config"
+	"github.com/google/uuid"
 )
 
 var (
@@ -38,41 +39,13 @@ func DGStart(cfg *dg_config.DGDshConfig) error {
 	if err != nil {
 		return err
 	}
-	lock, ownedPID, ownedURL, err := dgAcquireRuntimeLock(manager.dataRoot)
+	manager.runtimeLock, err = dgAcquireRuntimeLock(filepath.Join(manager.dataRoot, "dsh.lock"))
 	if err != nil {
 		return err
 	}
-	manager.runtimeLock = lock
-	runtimeContext, cancel := context.WithCancel(context.Background())
-	run := &DGRuntime{RuntimeID: uuid.NewString(), Workspace: workspace, StartedAt: time.Now().UTC(), cancel: cancel, done: make(chan error, 1)}
-	manager.runtimes[run.RuntimeID] = run
-	if dgOwnedRuntimeCommand(ownedPID) && ownedURL != "" {
-		run.TargetURL = ownedURL
-		run.ownedPID = ownedPID
-		dgGlobalManager = manager
-		copied := *cfg
-		dgLastConfig = &copied
-		return nil
-	}
-	if dgOwnedRuntimeCommand(ownedPID) {
-		dgStopOwnedPID(ownedPID)
-	}
-	port := cfg.RuntimePort
-	if port == 0 {
-		port = -1
-	}
-	started, err := manager.dgLaunchRuntime(context.Background(), runtimeContext, run, port)
-	if err != nil {
-		dgReleaseRuntimeLock(lock)
+	if err = manager.dgStartDefaultRuntime(workspace); err != nil {
+		_ = manager.runtimeLock.Close()
 		return err
-	}
-	if started.command != nil && started.command.Process != nil {
-		started.ownedPID = started.command.Process.Pid
-		if err = dgWriteRuntimeOwner(lock, started.ownedPID, started.TargetURL); err != nil {
-			manager.dgStopRuntime(started)
-			dgReleaseRuntimeLock(lock)
-			return err
-		}
 	}
 	dgGlobalManager = manager
 	copied := *cfg
@@ -80,17 +53,55 @@ func DGStart(cfg *dg_config.DGDshConfig) error {
 	return nil
 }
 
+func (m *DGManager) dgStartDefaultRuntime(workspace string) error {
+	raw, err := io.ReadAll(m.runtimeLock)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	pid, _ := strconv.Atoi(lines[0])
+	run := &DGRuntime{Workspace: workspace}
+	if dgOwnedRuntimeCommand(pid, m.dataRoot) {
+		// 旧版两行记录无法区分默认实例与工作区实例。
+		if len(lines) == 3 && lines[2] == "default" && lines[1] != "" {
+			run.RuntimeID = uuid.NewString()
+			run.StartedAt = time.Now().UTC()
+			run.TargetURL = lines[1]
+			run.ownedPID = pid
+			m.runtimes[run.RuntimeID] = run
+			return nil
+		}
+		dgStopOwnedPID(pid, m.dataRoot)
+		if dgProcessAlive(pid) {
+			return errors.New("previous DSH runtime did not exit")
+		}
+	}
+	_, err = m.dgLaunchRuntime(context.Background(), run)
+	return err
+}
+
+func (m *DGManager) dgWriteRuntimeOwner(run *DGRuntime) error {
+	if err := m.runtimeLock.Truncate(0); err != nil {
+		return err
+	}
+	record := strconv.Itoa(run.command.Process.Pid) + "\n"
+	if run.UserID == "" && run.TargetURL != "" {
+		record += run.TargetURL + "\ndefault\n"
+	}
+	_, err := m.runtimeLock.WriteAt([]byte(record), 0)
+	return err
+}
+
 func DGStop() {
 	dgGlobalMu.Lock()
+	defer dgGlobalMu.Unlock()
 	manager := dgGlobalManager
-	dgGlobalManager = nil
-	dgGlobalMu.Unlock()
 	if manager == nil {
 		return
 	}
+	dgGlobalManager = nil
 	manager.dgStopAllRuntimes()
-	dgReleaseRuntimeLock(manager.runtimeLock)
-	manager.runtimeLock = nil
+	_ = manager.runtimeLock.Close()
 }
 
 func DGRestart() error {
@@ -161,6 +172,7 @@ func dgNewManager(cfg *dg_config.DGDshConfig) (*DGManager, error) {
 		dataRoot:      dataRoot,
 		workspaceRoot: workspaceRoot,
 		localURL:      fmt.Sprintf("%s://127.0.0.1:%d/", scheme, normalized.Port),
+		shutdown:      make(chan struct{}),
 		runtimes:      make(map[string]*DGRuntime),
 	}, nil
 }

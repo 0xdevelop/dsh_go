@@ -14,7 +14,6 @@ type DGPackageManifest = {
 
 type DGDependency = {
   name: string;
-  fromDirectory: string;
   optional: boolean;
 };
 
@@ -85,7 +84,7 @@ function dgResolvePackageDir(fromDirectory: string, name: string, workspaceIndex
   }
 }
 
-function dgProductionDependencies(manifest: DGPackageManifest, fromDirectory: string): DGDependency[] {
+function dgProductionDependencies(manifest: DGPackageManifest): DGDependency[] {
   const optional = new Set(Object.keys(manifest.optionalDependencies ?? {}));
   const peers = manifest.peerDependencies ?? {};
   const peerMeta = manifest.peerDependenciesMeta ?? {};
@@ -101,7 +100,6 @@ function dgProductionDependencies(manifest: DGPackageManifest, fromDirectory: st
     seen.add(name);
     result.push({
       name,
-      fromDirectory,
       optional: optional.has(name) || peerMeta[name]?.optional === true,
     });
   }
@@ -183,7 +181,7 @@ async function dgCollectTextNames(directory: string, accept: (name: string) => b
 
 async function dgPackageNeeds(directory: string): Promise<DGDependency[]> {
   const manifest = await dgReadManifest(join(directory, "package.json"));
-  const needs = dgProductionDependencies(manifest, directory);
+  const needs = dgProductionDependencies(manifest);
   if (!manifest.name?.startsWith("@deepseek-ai/")) return needs;
   const seen = new Set(needs.map(item => item.name));
   const libDir = join(directory, "lib");
@@ -192,7 +190,7 @@ async function dgPackageNeeds(directory: string): Promise<DGDependency[]> {
   for (const name of [...imported, ...patched]) {
     if (seen.has(name)) continue;
     seen.add(name);
-    needs.push({ name, fromDirectory: directory, optional: true });
+    needs.push({ name, optional: true });
   }
   return needs;
 }
@@ -202,69 +200,77 @@ async function dgAssembleRuntime(upstream: string, runtimeDir: string): Promise<
   const rootDirectory = workspaceIndex.get(dgRuntimePackage);
   if (rootDirectory === undefined) throw new Error(`${dgRuntimePackage} is not a workspace package`);
   await rm(runtimeDir, { recursive: true, force: true });
-  await dgCopyPackage(await realpath(rootDirectory), runtimeDir);
+  const rootReal = await realpath(rootDirectory);
+  await dgCopyPackage(rootReal, runtimeDir);
 
   const installed = new Map<string, string>();
-  const rootReal = await realpath(rootDirectory);
-  installed.set(dgRuntimePackage, rootReal);
+  const queue = [{ source: rootReal, destination: runtimeDir }];
   const entryImports = await dgCollectTextNames(
     join(rootDirectory, "lib"),
     name => name.endsWith(".js") || name.endsWith(".mjs") || name.endsWith(".cjs"),
     dgSpecifierNames,
   );
-  const queue = [
-    ...entryImports.map(name => ({ name, fromDirectory: rootDirectory, optional: false })),
-    ...dgWebBundles.map(name => ({ name, fromDirectory: rootDirectory, optional: false })),
-  ];
-  for (let index = 0; index < queue.length; index += 1) {
-    const dependency = queue[index];
-    if (dependency === undefined || installed.has(dependency.name)) continue;
-    const resolved = dgResolvePackageDir(dependency.fromDirectory, dependency.name, workspaceIndex);
-    if (resolved === undefined) {
-      if (dependency.optional) continue;
-      throw new Error(`${dependency.name} required by ${dependency.fromDirectory} is not installed`);
+  const entryNeeds = [...new Set([...entryImports, ...dgWebBundles])].map(name => ({ name, optional: false }));
+  for (const owner of queue) {
+    const needs = owner.destination === runtimeDir ? entryNeeds : await dgPackageNeeds(owner.source);
+    const lookup = createRequire(join(owner.destination, "package.json"));
+    for (const { name, optional } of needs) {
+      const resolved = dgResolvePackageDir(owner.source, name, workspaceIndex);
+      if (resolved === undefined) {
+        if (optional) continue;
+        throw new Error(`${name} required by ${owner.source} is not installed`);
+      }
+      const source = await realpath(resolved);
+      if (source === rootReal) continue;
+
+      // 只复用调用方能找到且来源一致的包；冲突版本放在调用方下。
+      const visible = lookup.resolve.paths(`${name}/package.json`)?.map(dir => join(dir, name)).find(path => installed.has(path));
+      if (visible !== undefined && installed.get(visible) === source) continue;
+      const destination = join(visible === undefined ? runtimeDir : owner.destination, "node_modules", name);
+      if (installed.has(destination)) throw new Error(`incompatible dependencies at ${destination}`);
+      await dgCopyPackage(source, destination);
+      installed.set(destination, source);
+      queue.push({ source, destination });
     }
-    const source = await realpath(resolved);
-    installed.set(dependency.name, source);
-    if (source !== rootReal) {
-      await dgCopyPackage(source, join(runtimeDir, "node_modules", ...dependency.name.split("/")));
-    }
-    queue.push(...await dgPackageNeeds(source));
   }
-  return installed.size;
+  return installed.size + 1;
 }
 
-function dgNodeArchive(): { folder: string; archive: string; binary: string } {
-  const platform = process.platform === "win32" ? "win" : process.platform;
-  const folder = `node-${dgNodeVersion}-${platform}-${process.arch}`;
-  const binary = process.platform === "win32" ? "node.exe" : "node";
-  const archive = process.platform === "win32" ? `${folder}.zip` : `${folder}.tar.gz`;
-  return { folder, archive, binary };
-}
+// https://nodejs.org/dist/v24.22.3/SHASUMS256.txt
+const dgNodeSHA256: Record<string, string> = {
+  "node-v24.22.3-darwin-arm64.tar.gz": "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd",
+  "node-v24.22.3-darwin-x64.tar.gz": "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7",
+  "node-v24.22.3-linux-arm64.tar.gz": "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8",
+  "node-v24.22.3-linux-x64.tar.gz": "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
+  "win-arm64/node.exe": "172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644",
+  "win-x64/node.exe": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
+};
 
-async function dgOfficialNode(runtimeDir: string): Promise<string> {
-  const dist = dgNodeArchive();
+async function dgOfficialNode(runtimeDir: string): Promise<void> {
+  const windows = process.platform === "win32";
+  const folder = `node-${dgNodeVersion}-${process.platform}-${process.arch}`;
+  const asset = windows ? `win-${process.arch}/node.exe` : `${folder}.tar.gz`;
+  const digest = dgNodeSHA256[asset];
+  if (!digest) throw new Error(`missing official Node checksum for ${asset}`);
+  const url = `https://nodejs.org/dist/${dgNodeVersion}/${asset}`;
   const cacheDir = join(dirname(runtimeDir), "dg-node-official");
-  const cached = join(cacheDir, dist.binary);
-  if (await dgExists(cached)) {
-    const version = await dgCapture(cached, ["--version"]);
-    if (version === dgNodeVersion) return cached;
-  }
-  if (process.platform === "win32") throw new Error("official Node zip extraction is not implemented");
-  const url = `https://nodejs.org/dist/${dgNodeVersion}/${dist.archive}`;
   await mkdir(cacheDir, { recursive: true });
-  const archivePath = join(cacheDir, dist.archive);
-  const download = Bun.spawn(["curl", "-fL", "--retry", "3", "--retry-delay", "2", "-o", archivePath, url], { stdout: "inherit", stderr: "inherit" });
-  if (await download.exited !== 0) throw new Error(`download ${url} failed`);
-  const extract = Bun.spawn(["tar", "-xOf", archivePath, `${dist.folder}/bin/${dist.binary}`], { stdout: "pipe", stderr: "inherit" });
-  const bytes = new Uint8Array(await new Response(extract.stdout).arrayBuffer());
-  const status = await extract.exited;
-  if (status !== 0 || bytes.byteLength < 1000) throw new Error(`extract official Node ${dist.binary} failed`);
-  await writeFile(cached, bytes);
-  await chmod(cached, 0o755);
-  const version = await dgCapture(cached, ["--version"]);
+  const downloadPath = join(cacheDir, basename(asset));
+  await dgCapture("curl", ["-fsSL", "--retry", "3", "--retry-delay", "2", "-o", downloadPath, url]);
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(downloadPath).stream()) hash.update(chunk);
+  if (hash.digest("hex") !== digest) throw new Error(`official Node checksum mismatch for ${asset}`);
+
+  const binary = join(runtimeDir, "bin", windows ? "node.exe" : "node");
+  await mkdir(dirname(binary), { recursive: true });
+  if (windows) {
+    await copyFile(downloadPath, binary);
+  } else {
+    await dgCapture("tar", ["-xzf", downloadPath, "-C", runtimeDir, "--strip-components=1", `${folder}/bin/node`]);
+    await chmod(binary, 0o755);
+  }
+  const version = await dgCapture(binary, ["--version"]);
   if (version !== dgNodeVersion) throw new Error(`official Node version ${version} != ${dgNodeVersion}`);
-  return cached;
 }
 
 async function dgRejectSymlinks(directory: string): Promise<void> {
@@ -294,14 +300,8 @@ async function dgMain(): Promise<void> {
   if (!(await dgExists(entry))) throw new Error(`DSH CLI entry is missing at ${entry}`);
   await dgRejectSymlinks(runtimeDir);
 
-  const node = await dgOfficialNode(runtimeDir);
-  const nodeDestination = join(runtimeDir, "bin", process.platform === "win32" ? "node.exe" : "node");
-  await mkdir(dirname(nodeDestination), { recursive: true });
-  await copyFile(node, nodeDestination);
-  if (process.platform !== "win32") await chmod(nodeDestination, 0o755);
-
+  await dgOfficialNode(runtimeDir);
   const upstreamCommit = await dgCapture("git", ["-C", upstream, "rev-parse", "HEAD"]);
-  const nodeVersion = await dgCapture(node, ["--version"]);
   const manifest = await dgReadManifest(join(upstream, "package.json"));
   await writeFile(join(runtimeDir, "dg_manifest.json"), `${JSON.stringify({
     format: 1,
@@ -310,7 +310,7 @@ async function dgMain(): Promise<void> {
     upstreamCommit,
     platform: process.platform,
     arch: process.arch,
-    nodeVersion,
+    nodeVersion: dgNodeVersion,
   }, null, 2)}\n`);
 
   await mkdir(dirname(output), { recursive: true });

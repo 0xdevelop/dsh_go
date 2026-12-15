@@ -6,6 +6,9 @@
 .vscode/
 
 build/
+/main.rc
+/main.syso
+/favicon.ico
 
 CMake/
 
@@ -20,7 +23,7 @@ ai_write/
 .trae/
 tmp/
 
-test_ui/web/node_modules/
+node_modules/
 .playwright-mcp/
 
 data/

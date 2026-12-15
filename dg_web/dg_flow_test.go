@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/0xdevelop/dsh_go/dg_ability/dg_ability_user/dg_ability_user_model"
 	"github.com/0xdevelop/dsh_go/dg_api/dg_api_auth/dg_api_auth_config"
 	"github.com/0xdevelop/dsh_go/dg_api/dg_api_auth/dg_api_auth_model"
+	"github.com/0xdevelop/dsh_go/dg_api/dg_api_error_code"
 	"github.com/0xdevelop/dsh_go/dg_api/dg_api_executer"
 	"github.com/0xdevelop/dsh_go/dg_config"
 	"github.com/0xdevelop/dsh_go/dg_storage"
@@ -133,16 +136,17 @@ func TestManagerUnifiedFlow(t *testing.T) {
 		t.Helper()
 		response, err := dgGetDSHPage(address)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("independent DSH request failed: %T", err)
 		}
 		body, readErr := io.ReadAll(response.Body)
 		response.Body.Close()
 		if readErr != nil || response.StatusCode != 200 || response.Request.URL.Query().Get("token") != "" || !bytes.Contains(body, []byte("<html")) || bytes.Contains(body, []byte("dg-login-form")) {
-			t.Fatalf("independent DSH unavailable: %s status=%d", address, response.StatusCode)
+			t.Fatalf("independent DSH unavailable: status=%d", response.StatusCode)
 		}
 	}
 	checkManager(base + "/")
-	ownerURL := dgReadOwnerURL(t, filepath.Join(root, "data", "dsh.lock"))
+	ownerPath := filepath.Join(root, "data", "dsh.lock")
+	ownerURL := dgReadOwnerURL(t, ownerPath)
 	checkDSH(ownerURL)
 	for _, asset := range []string{"dg_index.js", "dg_index.css"} {
 		response, err := client.Get(base + "/" + asset)
@@ -156,10 +160,11 @@ func TestManagerUnifiedFlow(t *testing.T) {
 		}
 	}
 	tokens := map[*http.Client]string{}
-	call := func(client *http.Client, name string, args map[string]interface{}, wantError bool) map[string]interface{} {
+	request := func(t *testing.T, client *http.Client, name string, args map[string]interface{}, wantError bool) map[string]interface{} {
 		t.Helper()
 		if token := tokens[client]; token != "" && name != "auth.login.email" {
 			if _, explicit := args["jwt_token"]; !explicit {
+				args = maps.Clone(args)
 				args["jwt_token"] = token
 			}
 		}
@@ -185,7 +190,7 @@ func TestManagerUnifiedFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		if response.StatusCode != 200 || len(wire.Error) > 0 || wire.Result.IsError == nil || *wire.Result.IsError != wantError || len(wire.Result.Content) != 1 {
-			t.Fatalf("%s: status=%d wire=%+v", name, response.StatusCode, wire)
+			t.Fatalf("%s: status=%d, expected isError=%t", name, response.StatusCode, wantError)
 		}
 		value := map[string]interface{}{}
 		if err = json.Unmarshal([]byte(wire.Result.Content[0].Text), &value); err != nil {
@@ -198,7 +203,14 @@ func TestManagerUnifiedFlow(t *testing.T) {
 		if token, ok := value["jwt_token"].(string); ok {
 			tokens[client] = token
 		}
+		if wantError && strings.HasPrefix(name, "dsh.runtime.") && value["error_code"] != float64(dg_api_error_code.PermissionDenied) {
+			t.Fatalf("%s: expected permission denied", name)
+		}
 		return value
+	}
+	call := func(client *http.Client, name string, args map[string]interface{}, wantError bool) map[string]interface{} {
+		t.Helper()
+		return request(t, client, name, args, wantError)
 	}
 	call(client, "dsh.context.get", map[string]interface{}{}, true)
 	login := call(client, "auth.login.email", map[string]interface{}{"login_method": "password", "email": "owner@example.test", "password": password}, false)
@@ -249,24 +261,98 @@ func TestManagerUnifiedFlow(t *testing.T) {
 	runtimeID := run["runtime"].(map[string]interface{})["runtime_id"].(string)
 	call(outsider, "dsh.runtime.get", map[string]interface{}{"runtime_id": runtimeID}, true)
 	checkManager(base + "/")
-	if run["open_url"] == runtimeBase+"/" || run["open_url"] == base+"/" {
-		t.Fatalf("wrong runtime URL: %v", run["open_url"])
+	if run["open_url"] != ownerURL || run["open_url"] == runtimeBase+"/" || run["open_url"] == base+"/" {
+		t.Fatal("workspace request did not reuse the independent DSH URL")
 	}
-	response, err := dgGetDSHPage(run["open_url"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := io.ReadAll(response.Body)
-	response.Body.Close()
-	if err != nil || response.StatusCode != 200 || !bytes.Contains(body, []byte("<html")) || bytes.Contains(body, []byte("dg-login-form")) {
-		t.Fatalf("direct workspace runtime did not load real DSH web: %v %d", err, response.StatusCode)
-	}
+	checkDSH(run["open_url"].(string))
 	call(client, "dsh.runtime.stop", map[string]interface{}{"runtime_id": runtimeID}, false)
 	if dg_ability_dsh.DGCurrentStatus().RuntimeCount != 0 {
 		t.Fatal("stopping the original DSH left another runtime")
 	}
+	teamWorkspace := map[string]interface{}{"tenant_id": team, "workspace_id": created["workspace_id"]}
+	setRole := func(role string) {
+		call(client, "dsh.member.set", map[string]interface{}{"tenant_id": team, "user_id": outsiderID, "role": role}, false)
+	}
+	setRole("member")
+	var starts [2]string
+	if !t.Run("concurrent workspace start", func(t *testing.T) {
+		for i := range starts {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				private := request(t, outsider, "dsh.runtime.start", teamWorkspace, false)
+				starts[i] = private["runtime"].(map[string]interface{})["runtime_id"].(string)
+			})
+		}
+	}) {
+		t.FailNow()
+	}
+	if starts[0] == "" || starts[0] != starts[1] || dg_ability_dsh.DGCurrentStatus().RuntimeCount != 1 {
+		t.Fatal("concurrent starts did not share a single workspace runtime")
+	}
+	raw, err := os.ReadFile(ownerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err != nil || pid <= 1 {
+		t.Fatal("workspace owner record must contain only a PID")
+	}
+	privateArgs := map[string]interface{}{"runtime_id": starts[0]}
+	otherWorkspace := call(client, "dsh.workspace.create", map[string]interface{}{"tenant_id": team, "name": "other", "relative_path": "other"}, false)
+	call(outsider, "dsh.runtime.start", map[string]interface{}{"tenant_id": team, "workspace_id": otherWorkspace["workspace_id"]}, true)
+	call(client, "dsh.runtime.start", teamWorkspace, true)
+	call(client, "dsh.runtime.get", privateArgs, true)
+	call(client, "dsh.runtime.stop", privateArgs, true)
+	call(outsider, "dsh.runtime.get", privateArgs, false)
+	setRole("viewer")
+	call(outsider, "dsh.runtime.get", privateArgs, true)
+	call(outsider, "dsh.runtime.stop", privateArgs, true)
+	setRole("member")
+	call(outsider, "dsh.runtime.stop", privateArgs, false)
+
+	// PID 已登记但尚未就绪时关闭；两个启动请求都不能拿到失效地址。
+	startsDone := make(chan bool, 2)
+	for range 2 {
+		go func() {
+			result, err := dg_api_executer.APIExecuter(t.Context(), "tools/call", map[string]any{
+				"name": "dsh.runtime.start", "arguments": map[string]any{"jwt_token": token, "tenant_id": personal, "workspace_id": workspace},
+			}, "")
+			startsDone <- err == nil && result != nil && result.IsError
+		}()
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		record, err := os.ReadFile(ownerPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(record))); err == nil && pid > 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no starting DSH process observed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	dg_ability_dsh.DGStop()
+	for range 2 {
+		select {
+		case rejected := <-startsDone:
+			if !rejected {
+				t.Fatal("runtime start was not rejected during shutdown")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("runtime start blocked after shutdown")
+		}
+	}
+	if raw, err := os.ReadFile(ownerPath); err != nil || len(raw) != 0 {
+		t.Fatal("shutdown left a runtime owner")
+	}
+	if err = dg_ability_dsh.DGStart(cfg); err != nil {
+		t.Fatal(err)
+	}
 	call(client, "auth.logout", map[string]interface{}{}, false)
 	call(client, "dsh.context.get", map[string]interface{}{}, true)
+	checkDSH(dgReadOwnerURL(t, ownerPath))
 	var revoked int64
 	db.Model(&dg_api_auth_model.AuthSession{}).Where("revoked_at IS NOT NULL").Count(&revoked)
 	if revoked != 1 {

@@ -96,7 +96,7 @@ jobs:
           choco install msys2 imagemagick -y
           refreshenv
           C:\tools\msys64\usr\bin\bash -lc "pacman -Syu --noconfirm"
-          C:\tools\msys64\usr\bin\bash -lc "pacman -S --noconfirm base-devel mingw-w64-x86_64-toolchain git zip"
+          C:\tools\msys64\usr\bin\bash -lc "pacman -S --noconfirm base-devel mingw-w64-x86_64-toolchain git zip util-linux"
           echo "C:\tools\msys64\usr\bin;C:\tools\msys64\mingw64\bin;${{ github.workspace }}\mesa;$env:PATH" | Out-File -Encoding ASCII -Append $env:GITHUB_PATH
 
       - name: Build Project
@@ -104,14 +104,14 @@ jobs:
         run: |
           chmod a+x ./build.sh
           bash ./build.sh
-          DG_SKIP_UPSTREAM_BUILD=1 bash ./build.sh test
+          bash ./build.sh test
 
       - name: Run Go tests with embedded runtime
         shell: bash
         run: |
-          TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" GOCACHE="$PWD/tmp/go-cache" GOMODCACHE="$PWD/tmp/go-mod-cache" go test -count=1 ./...
+          TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 ./...
           if [[ "${DG_DESKTOP}" == "1" && "${RUNNER_OS}" == "Linux" ]]; then
-            TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" GOCACHE="$PWD/tmp/go-cache" GOMODCACHE="$PWD/tmp/go-mod-cache" go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
+            TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
           fi
 
       - name: Upload binaries

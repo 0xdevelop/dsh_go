@@ -42,8 +42,9 @@ GetOSType
 
 function toBuild() {
 
-    bash "${project_root}/build_prepare.sh" || return $?
-    mkdir -p "${project_root}/tmp/go-tmp" "${project_root}/tmp/go-cache" "${project_root}/tmp/go-mod-cache"
+    # 保留准备阶段取得的文件锁，直到编译和打包退出。
+    source "${project_root}/build_prepare.sh"
+    mkdir -p "${project_root}/tmp/go-tmp"
     printf 'module github.com/0xdevelop/dsh_go/tmp\n\ngo 1.26.10\n' > "${project_root}/tmp/go.mod"
 
     rm -rf ${build_path}/${RUN_MODE}
@@ -118,8 +119,6 @@ function toBuild() {
     echo "build ${product_name} ${dg_goos} ${dg_goarch}"
     TMPDIR="${project_root}/tmp/go-tmp" \
     GOTMPDIR="${project_root}/tmp/go-tmp" \
-    GOCACHE="${project_root}/tmp/go-cache" \
-    GOMODCACHE="${project_root}/tmp/go-mod-cache" \
     GOOS="${dg_goos}" GOARCH="${dg_goarch}" CGO_ENABLED=1 CGO_LDFLAGS="${dg_cgo_ldflags}" \
     go build "${dg_go_tags[@]}" -o "${dg_output}" -trimpath -ldflags "${ld_flag_master}" main.go
     chmod a+x "${dg_output}"

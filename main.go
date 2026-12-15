@@ -121,10 +121,6 @@ func main() {
 	if configLoadErr != nil {
 		return
 	}
-	if dg_config.CurrentApp.CurrentRunMode == gtbox.RunModeDebug && dg_config.GlobalConfig != nil && dg_config.GlobalConfig.InitialUser != nil {
-		initialUser := dg_config.GlobalConfig.InitialUser
-		gtbox_log.LogInfof("debug initial admin user_name=%s email=%s password=%s", initialUser.UserName, initialUser.Email, initialUser.Password)
-	}
 	if err := dg_storage.OpenStorage(); err != nil {
 		gtbox_log.LogErrorf("storage open failed: %v", err)
 		return

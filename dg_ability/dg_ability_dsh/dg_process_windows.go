@@ -9,19 +9,23 @@ import (
 	"syscall"
 )
 
-func dgOwnedRuntimeCommand(int) bool { return false }
+func dgOwnedRuntimeCommand(int, string) bool { return false }
 
-func dgProcessAlive(pid int) bool { return pid > 1 }
+func dgProcessAlive(int) bool { return false }
 
-func dgStopOwnedPID(int) {}
+func dgStopOwnedPID(int, string) {}
 
-func dgAcquireRuntimeLock(string) (*os.File, int, string, error) {
-	return nil, 0, "", nil
+func dgAcquireRuntimeLock(path string) (*os.File, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ, nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(handle), path), nil
 }
-
-func dgWriteRuntimeOwner(*os.File, int, string) error { return nil }
-
-func dgReleaseRuntimeLock(*os.File) {}
 
 func dgPrepareCommand(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}

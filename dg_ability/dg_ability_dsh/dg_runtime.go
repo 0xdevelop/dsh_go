@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,7 +31,21 @@ func dgReadyURL(line string) string {
 	return match[1]
 }
 
+func (m *DGManager) dgRuntimeStartError(ctx context.Context) error {
+	select {
+	case <-m.shutdown:
+		return dg_api_error_code.ErrMethodNotSupported
+	default:
+		return ctx.Err()
+	}
+}
+
 func (m *DGManager) dgStartRuntime(ctx context.Context, tenantID string, userID string, workspaceID string) (*DGRuntime, error) {
+	m.runtimeMu.Lock()
+	defer m.runtimeMu.Unlock()
+	if err := m.dgRuntimeStartError(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := m.dgRequireRole(ctx, tenantID, userID, dg_ability_dsh_model.DGRoleMember); err != nil {
 		return nil, err
 	}
@@ -57,134 +70,134 @@ func (m *DGManager) dgStartRuntime(ctx context.Context, tenantID string, userID 
 		return nil, errors.New("workspace directory escapes the configured root")
 	}
 
-	m.mu.Lock()
+	m.mu.RLock()
 	var live *DGRuntime
-	var dead []string
-	for id, existing := range m.runtimes {
-		if dgRuntimeProcessAlive(existing) {
-			if existing.TargetURL != "" && live == nil {
-				live = existing
-			}
-			continue
-		}
-		dead = append(dead, id)
+	for _, run := range m.runtimes {
+		live = run
+		break
 	}
-	for _, id := range dead {
-		delete(m.runtimes, id)
-	}
+	m.mu.RUnlock()
 	if live != nil {
+		if m.dgRuntimeProcessAlive(live) {
+			if live.UserID != "" && (live.UserID != userID || live.TenantID != tenantID || live.WorkspaceID != workspaceID) {
+				return nil, dg_api_error_code.ErrPermissionDenied
+			}
+			if err = m.dgRuntimeStartError(ctx); err != nil {
+				return nil, err
+			}
+			return live, nil
+		}
+		m.mu.Lock()
+		delete(m.runtimes, live.RuntimeID)
 		m.mu.Unlock()
-		return live, nil
 	}
-	runtimeContext, cancel := context.WithCancel(context.Background())
-	run := &DGRuntime{
-		RuntimeID:   uuid.NewString(),
+	return m.dgLaunchRuntime(ctx, &DGRuntime{
 		TenantID:    tenantID,
 		UserID:      userID,
 		WorkspaceID: workspaceID,
 		Workspace:   workspace.RootPath,
-		StartedAt:   time.Now().UTC(),
-		cancel:      cancel,
-		done:        make(chan error, 1),
-	}
-	m.runtimes[run.RuntimeID] = run
-	m.mu.Unlock()
-	port := m.cfg.RuntimePort
-	if port == 0 {
-		port = -1
-	}
-	started, err := m.dgLaunchRuntime(ctx, runtimeContext, run, port)
-	if err != nil {
-		return nil, err
-	}
-	if started.command != nil && started.command.Process != nil {
-		started.ownedPID = started.command.Process.Pid
-		_ = dgWriteRuntimeOwner(m.runtimeLock, started.ownedPID, started.TargetURL)
-	}
-	return started, nil
+	})
 }
 
-func dgRuntimeProcessAlive(runtime *DGRuntime) bool {
-	if runtime == nil {
+func (m *DGManager) dgRuntimeProcessAlive(run *DGRuntime) bool {
+	if run.ownedPID > 0 {
+		return dgOwnedRuntimeCommand(run.ownedPID, m.dataRoot)
+	}
+	select {
+	case <-run.done:
 		return false
-	}
-	if dgProcessAlive(runtime.ownedPID) {
+	default:
 		return true
 	}
-	if runtime.command != nil && runtime.command.Process != nil && dgProcessAlive(runtime.command.Process.Pid) {
-		return true
-	}
-	return false
 }
 
-func (m *DGManager) dgLaunchRuntime(ctx, runtimeContext context.Context, runtime *DGRuntime, port int) (*DGRuntime, error) {
+func (m *DGManager) dgLaunchRuntime(ctx context.Context, run *DGRuntime) (*DGRuntime, error) {
 	commandName, commandArgs, err := m.dgRuntimeCommand()
 	if err != nil {
-		m.dgRemoveRuntime(runtime.RuntimeID)
-		runtime.cancel()
 		return nil, err
 	}
 	commandArgs = append(commandArgs, "web", "--host", "127.0.0.1", "--no-open")
-	if port >= 0 {
-		commandArgs = append(commandArgs, "--port", strconv.Itoa(port))
+	if m.cfg.RuntimePort > 0 {
+		commandArgs = append(commandArgs, "--port", strconv.Itoa(m.cfg.RuntimePort))
 	}
-	command := exec.CommandContext(runtimeContext, commandName, commandArgs...)
-	command.Dir = runtime.Workspace
-	command.Env = os.Environ()
-	if runtime.DSHHome != "" {
-		command.Env = append(command.Env, "DSH_HOME="+runtime.DSHHome)
+	command := exec.Command(commandName, commandArgs...)
+	command.Dir = run.Workspace
+	if run.DSHHome != "" {
+		command.Env = append(os.Environ(), "DSH_HOME="+run.DSHHome)
 	}
 	dgPrepareCommand(command)
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		m.dgRemoveRuntime(runtime.RuntimeID)
-		runtime.cancel()
+	reader, writer := io.Pipe()
+	command.Stdout, command.Stderr = writer, writer
+	command.WaitDelay = 2 * time.Second
+	if err = m.dgRuntimeStartError(ctx); err != nil {
 		return nil, err
 	}
-	stderr, err := command.StderrPipe()
-	if err != nil {
-		m.dgRemoveRuntime(runtime.RuntimeID)
-		runtime.cancel()
-		return nil, err
-	}
-	runtime.command = command
-	ready := make(chan string, 1)
 	if err = command.Start(); err != nil {
-		m.dgRemoveRuntime(runtime.RuntimeID)
-		runtime.cancel()
 		return nil, fmt.Errorf("start dsh runtime: %w", err)
 	}
-	go m.dgScanRuntimeOutput(runtime, stdout, ready, false)
-	go m.dgScanRuntimeOutput(runtime, stderr, ready, true)
+	run.RuntimeID = uuid.NewString()
+	run.StartedAt = time.Now().UTC()
+	run.command = command
+	run.done = make(chan struct{})
+	ready := make(chan string, 1)
+	go dgScanRuntimeOutput(run.RuntimeID, reader, ready)
 	go func() {
-		waitErr := command.Wait()
-		runtime.done <- waitErr
-		close(runtime.done)
-		m.dgRemoveRuntime(runtime.RuntimeID)
+		run.exitErr = command.Wait()
+		_ = writer.Close()
+		gtbox_log.LogInfof("DSH runtime [%s] exit code %d", run.RuntimeID, command.ProcessState.ExitCode())
+		m.mu.Lock()
+		delete(m.runtimes, run.RuntimeID)
+		close(run.done)
+		m.mu.Unlock()
 	}()
 
+	if err = m.dgWriteRuntimeOwner(run); err != nil {
+		m.dgStopRuntime(run)
+		return nil, err
+	}
 	timer := time.NewTimer(m.cfg.DGStartTimeout())
 	defer timer.Stop()
 	select {
-	case targetURL := <-ready:
-		m.mu.Lock()
-		runtime.TargetURL = targetURL
-		m.mu.Unlock()
-		gtbox_log.LogInfof("DSH runtime [%s] ready on %s", runtime.RuntimeID, targetURL)
-		return runtime, nil
-	case waitErr := <-runtime.done:
-		runtime.cancel()
-		if waitErr == nil {
-			waitErr = errors.New("dsh runtime exited before readiness")
+	case run.TargetURL = <-ready:
+		if run.TargetURL == "" {
+			m.dgStopRuntime(run)
+			return nil, errors.New("failed to read DSH readiness output")
 		}
-		return nil, waitErr
+		if run.UserID != "" {
+			_, err = m.dgRequireRole(ctx, run.TenantID, run.UserID, dg_ability_dsh_model.DGRoleMember)
+		} else {
+			err = m.dgWriteRuntimeOwner(run)
+		}
+		if err == nil {
+			err = m.dgRuntimeStartError(ctx)
+		}
+		if err != nil {
+			m.dgStopRuntime(run)
+			return nil, err
+		}
+		m.mu.Lock()
+		if m.dgRuntimeProcessAlive(run) {
+			m.runtimes[run.RuntimeID] = run
+			m.mu.Unlock()
+			gtbox_log.LogInfof("DSH runtime [%s] ready", run.RuntimeID)
+			return run, nil
+		}
+		m.mu.Unlock()
+	case <-run.done:
 	case <-timer.C:
-		m.dgStopRuntime(runtime)
+		m.dgStopRuntime(run)
 		return nil, errors.New("timed out waiting for dsh web readiness")
 	case <-ctx.Done():
-		m.dgStopRuntime(runtime)
+		m.dgStopRuntime(run)
 		return nil, ctx.Err()
+	case <-m.shutdown:
+		m.dgStopRuntime(run)
+		return nil, dg_api_error_code.ErrMethodNotSupported
 	}
+	if run.exitErr != nil {
+		return nil, fmt.Errorf("dsh runtime exited before readiness: %w", run.exitErr)
+	}
+	return nil, errors.New("dsh runtime exited before readiness")
 }
 
 func (m *DGManager) dgRuntimeCommand() (string, []string, error) {
@@ -195,103 +208,100 @@ func (m *DGManager) dgRuntimeCommand() (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if embedded {
-		return command, append(arguments, m.cfg.RuntimeArguments...), nil
+	if !embedded {
+		return "", nil, errors.New("embedded DSH runtime is missing; run ./build_prepare.sh before compiling or configure dsh_cfg.runtime_command")
 	}
-	root, err := filepath.Abs(filepath.Join("tmp", "deepseek-harness"))
-	if err != nil {
-		return "", nil, err
-	}
-	entry := filepath.Join(root, "apps", "cli", "lib", "bin.js")
-	if _, err = os.Stat(entry); err != nil {
-		return "", nil, fmt.Errorf("built dsh CLI is missing at %s; run the upstream build through build.sh", entry)
-	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		return "", nil, errors.New("Node runtime is unavailable; configure dsh_cfg.runtime_command or use the packaged runtime")
-	}
-	return node, append([]string{entry}, m.cfg.RuntimeArguments...), nil
+	return command, append(arguments, m.cfg.RuntimeArguments...), nil
 }
 
-func (m *DGManager) dgScanRuntimeOutput(runtime *DGRuntime, reader io.Reader, ready chan<- string, isError bool) {
+func dgScanRuntimeOutput(runtimeID string, reader io.Reader, ready chan<- string) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if isError {
-			gtbox_log.LogErrorf("[DG runtime %s] %s", runtime.RuntimeID, line)
-		} else {
-			gtbox_log.LogInfof("[DG runtime %s] %s", runtime.RuntimeID, line)
-		}
-		if targetURL := dgReadyURL(line); targetURL != "" {
-			select {
-			case ready <- targetURL:
-			default:
+		if ready != nil {
+			if targetURL := dgReadyURL(line); targetURL != "" {
+				ready <- targetURL
+				ready = nil
+				continue
 			}
 		}
+		// 子进程输出可能含登录凭证，只转发已知错误类别。
+		switch {
+		case strings.Contains(line, "EADDRINUSE"):
+			gtbox_log.LogErrorf("DSH runtime [%s] EADDRINUSE", runtimeID)
+		case strings.Contains(line, "ERR_REQUIRE_ESM_RACE_CONDITION"):
+			gtbox_log.LogErrorf("DSH runtime [%s] ERR_REQUIRE_ESM_RACE_CONDITION", runtimeID)
+		case strings.Contains(line, " did not activate"):
+			gtbox_log.LogErrorf("DSH runtime [%s] plugin activation failed", runtimeID)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		gtbox_log.LogErrorf("DSH runtime [%s] read output: %v", runtimeID, err)
+		if ready != nil {
+			close(ready)
+		}
+		_, _ = io.Copy(io.Discard, reader)
 	}
 }
 
 func (m *DGManager) dgRuntimeForUser(ctx context.Context, runtimeID string, userID string) (*DGRuntime, error) {
 	m.mu.RLock()
-	runtime := m.runtimes[runtimeID]
+	run := m.runtimes[runtimeID]
 	m.mu.RUnlock()
-	if runtime == nil || runtime.TargetURL == "" {
+	if run == nil || !m.dgRuntimeProcessAlive(run) {
 		return nil, dg_api_error_code.ErrPermissionDenied
 	}
-	if runtime.UserID != "" && runtime.UserID != userID {
+	if run.UserID == "" {
+		return run, m.dgUserHasMemberRole(ctx, userID)
+	}
+	if run.UserID != userID {
 		return nil, dg_api_error_code.ErrPermissionDenied
 	}
-	if runtime.UserID == "" {
-		if err := m.dgUserHasMemberRole(ctx, userID); err != nil {
-			return nil, err
-		}
-	}
-	return runtime, nil
+	_, err := m.dgRequireRole(ctx, run.TenantID, userID, dg_ability_dsh_model.DGRoleMember)
+	return run, err
 }
 
-func (m *DGManager) dgStopRuntime(runtime *DGRuntime) {
-	if runtime == nil {
-		return
-	}
-	if runtime.ownedPID > 0 {
-		dgStopOwnedPID(runtime.ownedPID)
-	}
-	if runtime.command != nil && runtime.command.Process != nil && dgProcessAlive(runtime.command.Process.Pid) {
-		dgRequestCommandStop(runtime.command)
+func (m *DGManager) dgStopRuntime(run *DGRuntime) {
+	if run.ownedPID > 0 {
+		dgStopOwnedPID(run.ownedPID, m.dataRoot)
+		if !m.dgRuntimeProcessAlive(run) {
+			m.mu.Lock()
+			delete(m.runtimes, run.RuntimeID)
+			m.mu.Unlock()
+		}
+	} else if m.dgRuntimeProcessAlive(run) {
+		dgRequestCommandStop(run.command)
 		select {
-		case <-runtime.done:
+		case <-run.done:
 		case <-time.After(5 * time.Second):
-			dgForceCommandStop(runtime.command)
+			dgForceCommandStop(run.command)
 			select {
-			case <-runtime.done:
+			case <-run.done:
 			case <-time.After(2 * time.Second):
+				gtbox_log.LogErrorf("DSH runtime [%s] did not exit", run.RuntimeID)
+				return
 			}
 		}
 	}
-	if runtime.cancel != nil {
-		runtime.cancel()
+	if !m.dgRuntimeProcessAlive(run) {
+		if err := m.runtimeLock.Truncate(0); err != nil {
+			gtbox_log.LogErrorf("clear DSH runtime owner: %v", err)
+		}
 	}
-	if dgRuntimeProcessAlive(runtime) {
-		return
-	}
-	m.dgRemoveRuntime(runtime.RuntimeID)
 }
 
 func (m *DGManager) dgStopAllRuntimes() {
+	close(m.shutdown)
+	m.runtimeMu.Lock()
+	defer m.runtimeMu.Unlock()
 	m.mu.RLock()
 	runtimes := make([]*DGRuntime, 0, len(m.runtimes))
-	for _, runtime := range m.runtimes {
-		runtimes = append(runtimes, runtime)
+	for _, run := range m.runtimes {
+		runtimes = append(runtimes, run)
 	}
 	m.mu.RUnlock()
-	for _, runtime := range runtimes {
-		m.dgStopRuntime(runtime)
+	for _, run := range runtimes {
+		m.dgStopRuntime(run)
 	}
-}
-
-func (m *DGManager) dgRemoveRuntime(runtimeID string) {
-	m.mu.Lock()
-	delete(m.runtimes, runtimeID)
-	m.mu.Unlock()
 }

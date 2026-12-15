@@ -130,11 +130,12 @@ function toBuild() {
         [[ -f "./example_files/${product_name}.service" ]] && cp "./example_files/${product_name}.service" "${build_path}/${RUN_MODE}/${product_name}/"
         [[ -f "./example_files/install_${product_name}.sh" ]] && cp "./example_files/install_${product_name}.sh" "${build_path}/${RUN_MODE}/${product_name}/install_${product_name}.sh"
         mkdir -p "${build_path}/${RUN_MODE}/${product_name}/conf"
-        [[ -f "./example_files/config_example.yaml" ]] && cp "./example_files/config_example.yaml" "${build_path}/${RUN_MODE}/${product_name}/conf/config.yaml"
+        # 安装器需要配置文件；空文件由 SyncConfigFile 首启生成。
+        : > "${build_path}/${RUN_MODE}/${product_name}/conf/config.yaml"
     elif [[ "${OS_TYPE}" == "Windows" ]]; then
         mkdir -p "${build_path}/${RUN_MODE}/windows/amd64/${product_name}/conf"
         mv "${dg_output}" "${build_path}/${RUN_MODE}/windows/amd64/${product_name}/"
-        [[ -f "./example_files/config_example.yaml" ]] && cp "./example_files/config_example.yaml" "${build_path}/${RUN_MODE}/windows/amd64/${product_name}/conf/config.yaml"
+        : > "${build_path}/${RUN_MODE}/windows/amd64/${product_name}/conf/config.yaml"
     fi
 
     package_files
@@ -230,7 +231,7 @@ function package_macos_app() {
     mkdir -p "${macos_dir}" "${resources_dir}"
     mv "${build_dir}/${product_name}" "${macos_dir}/${product_name}"
     mkdir -p "${macos_dir}/conf"
-    [[ -f "${project_root}/example_files/config_example.yaml" ]] && cp "${project_root}/example_files/config_example.yaml" "${macos_dir}/conf/config.yaml"
+    : > "${macos_dir}/conf/config.yaml"
     cp "${build_path}/${RUN_MODE}/darwin/AppIcon.icns" "${resources_dir}/AppIcon.icns"
 
     cat > "${contents_dir}/Info.plist" <<EOL

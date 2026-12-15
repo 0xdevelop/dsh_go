@@ -181,7 +181,13 @@ jobs:
 
       - name: Remove Old Release
         run: |
-          gh release delete ${{ env.APP_OLD_VERSION }} -y
-          git push origin --delete ${{ env.APP_OLD_VERSION }}
+          releases=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$APP_OLD_VERSION" <<< "$releases"; then
+            gh release delete "$APP_OLD_VERSION" -y
+          fi
+          old_tag=$(git ls-remote --refs --tags origin "refs/tags/$APP_OLD_VERSION")
+          if [[ -n "$old_tag" ]]; then
+            git push origin --delete "refs/tags/$APP_OLD_VERSION"
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/0xdevelop/dsh_go/dg_storage/dg_storage_config"
+	"github.com/george012/gtbox"
 	"github.com/george012/gtbox/gtbox_orm/gtbox_orm_config"
 )
 
@@ -157,6 +158,29 @@ func TestStoragePrimaryConfig(t *testing.T) {
 				t.Fatalf("invalid=%v, err=%v", testCase.invalid, err)
 			}
 		})
+	}
+}
+
+func TestDGReleaseFirstRunConfig(t *testing.T) {
+	app, cfg := CurrentApp, GlobalConfig
+	t.Cleanup(func() { CurrentApp, GlobalConfig = app, cfg })
+	CurrentApp = NewApp(ProjectName, ProjectBundleID, ProjectName, gtbox.RunModeRelease)
+	CurrentApp.AppConfigFilePath = filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(CurrentApp.AppConfigFilePath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	GlobalConfig = nil
+	SyncConfigFile(func(err error) { t.Fatal(err) })
+	if err := GlobalConfig.ApiCfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if GlobalConfig.StorageCfg.Primary != "sqlite" || !GlobalConfig.StorageCfg.Sqlite.Enabled || GlobalConfig.InitialUser != nil {
+		t.Fatal("expected SQLite without a preconfigured account")
+	}
+	api, dsh, frontend := GlobalConfig.ApiCfg.APICfgJsonRPC, GlobalConfig.DshCfg, GlobalConfig.FrontendCfg
+	if api.BindAddress != "127.0.0.1" || api.Port != 17001 || dsh.ListenAddress != "127.0.0.1" || dsh.Port != 17006 ||
+		dsh.RuntimePort != 0 || frontend.BindAddress != "127.0.0.1" || frontend.Port != 17007 {
+		t.Fatal("unexpected release listener configuration")
 	}
 }
 

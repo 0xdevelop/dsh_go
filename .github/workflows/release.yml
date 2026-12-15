@@ -117,6 +117,8 @@ jobs:
       - name: Build Windows packages
         if: runner.os == 'Windows'
         shell: msys2 {0}
+        env:
+          TAR_OPTIONS: --force-local
         run: *build-packages
 
       - name: Run Go tests with embedded runtime

@@ -119,6 +119,7 @@ jobs:
         shell: msys2 {0}
         env:
           TAR_OPTIONS: --force-local
+          CGO_CFLAGS: &windows-cflags -O2 -g -DUNICODE -D_UNICODE
         run: *build-packages
 
       - name: Run Go tests with embedded runtime
@@ -134,6 +135,8 @@ jobs:
       - name: Run Windows Go tests with embedded runtime
         if: runner.os == 'Windows'
         shell: msys2 {0}
+        env:
+          CGO_CFLAGS: *windows-cflags
         run: *test-packages
 
       - name: Upload release and test packages

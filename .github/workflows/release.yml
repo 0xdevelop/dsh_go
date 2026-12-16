@@ -85,6 +85,12 @@ jobs:
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
         run: |
+          # ubuntu-latest (26.04) ships packages.microsoft.com. That source 403s
+          # and apt then reports it unsigned, so update exits 100 before install.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -name '*microsoft*' -print -delete
+          if [[ -f /etc/apt/sources.list ]]; then
+            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
+          fi
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config
           if [[ "${DG_DESKTOP}" == "1" ]]; then
@@ -156,6 +162,10 @@ jobs:
     steps:
       - name: install github-cli
         run: |
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -name '*microsoft*' -print -delete
+          if [[ -f /etc/apt/sources.list ]]; then
+            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
+          fi
           type -p curl >/dev/null || sudo apt install curl -y
           curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
           && sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \

@@ -189,8 +189,28 @@ func TestManagerUnifiedFlow(t *testing.T) {
 		if err = json.NewDecoder(response.Body).Decode(&wire); err != nil {
 			t.Fatal(err)
 		}
-		if response.StatusCode != 200 || len(wire.Error) > 0 || wire.Result.IsError == nil || *wire.Result.IsError != wantError || len(wire.Result.Content) != 1 {
-			t.Fatalf("%s: status=%d, expected isError=%t", name, response.StatusCode, wantError)
+		if len(wire.Error) > 0 {
+			var protocol struct {
+				Code int `json:"code"`
+			}
+			if err := json.Unmarshal(wire.Error, &protocol); err != nil {
+				t.Fatalf("%s: invalid JSON-RPC error", name)
+			}
+			t.Fatalf("%s: HTTP %d, JSON-RPC code=%d", name, response.StatusCode, protocol.Code)
+		}
+		if response.StatusCode != 200 || wire.Result.IsError == nil || len(wire.Result.Content) != 1 {
+			t.Fatalf("%s: HTTP %d, missing isError=%t, content count=%d", name, response.StatusCode, wire.Result.IsError == nil, len(wire.Result.Content))
+		}
+		if *wire.Result.IsError != wantError {
+			var failure struct {
+				Code int `json:"error_code"`
+			}
+			if *wire.Result.IsError {
+				if err := json.Unmarshal([]byte(wire.Result.Content[0].Text), &failure); err != nil {
+					t.Fatalf("%s: invalid business error", name)
+				}
+			}
+			t.Fatalf("%s: isError=%t, expected %t, business code=%d", name, *wire.Result.IsError, wantError, failure.Code)
 		}
 		value := map[string]interface{}{}
 		if err = json.Unmarshal([]byte(wire.Result.Content[0].Text), &value); err != nil {

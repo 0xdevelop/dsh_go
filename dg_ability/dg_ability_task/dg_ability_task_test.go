@@ -13,16 +13,19 @@ import (
 )
 
 func TestTaskAcceptsOnSqlitePrimary(t *testing.T) {
+	dir := t.TempDir()
 	previous := dg_config.GlobalConfig
 	t.Cleanup(func() {
-		_ = dg_storage.CloseStorage()
+		if err := dg_storage.CloseStorage(); err != nil {
+			t.Error(err)
+		}
 		dg_config.GlobalConfig = previous
 	})
 	dg_config.GlobalConfig = &dg_config.FileConfig{StorageCfg: &dg_storage_config.StorageConfig{
 		Primary: "sqlite",
 		Sqlite: &dg_storage_config.StorageSqliteConfig{
 			Enabled:           true,
-			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(t.TempDir(), "app.db")},
+			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(dir, "app.db")},
 		},
 	}}
 	if err := dg_storage.OpenStorage(); err != nil {

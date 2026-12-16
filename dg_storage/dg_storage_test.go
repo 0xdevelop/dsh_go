@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xdevelop/dsh_go/dg_ability/dg_ability_encryption"
 	"github.com/0xdevelop/dsh_go/dg_ability/dg_ability_task/dg_ability_task_model"
+	"github.com/0xdevelop/dsh_go/dg_ability/dg_ability_user/dg_ability_user_model"
 	"github.com/0xdevelop/dsh_go/dg_config"
 	"github.com/0xdevelop/dsh_go/dg_storage/dg_storage_config"
 	"github.com/george012/gtbox/gtbox_orm/gtbox_orm_sqlite"
@@ -49,17 +50,71 @@ func TestStorageTaskPayloadColumnTypes(t *testing.T) {
 	}
 }
 
-func TestStorageCloseWhileReading(t *testing.T) {
+// dgStorageTestDatabaseDir 在清除临时目录前关闭存储并恢复配置。
+func dgStorageTestDatabaseDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
 	previous := dg_config.GlobalConfig
 	t.Cleanup(func() {
-		_ = CloseStorage()
+		if err := CloseStorage(); err != nil {
+			t.Error(err)
+		}
 		dg_config.GlobalConfig = previous
 	})
+	return dir
+}
+
+func TestDGStorageEmailLookup(t *testing.T) {
+	dir := dgStorageTestDatabaseDir(t)
+	dg_config.GlobalConfig = &dg_config.FileConfig{StorageCfg: dg_storage_config.Default(filepath.Join(dir, "lookup.db"))}
+	if err := OpenStorage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := GormAutoMigrate(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := GormDB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := []string{"owner", "tester", "membera", "outsider", "reviewers", "developerx", "development", "maintainerxx"}
+	for _, name := range owners {
+		email := name + "@example.test"
+		owner := dg_ability_user_model.User{UserID: name, UserName: name, BindEmail: &email}
+		if err := db.Create(&owner).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CloseStorage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := OpenStorage(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = GormDB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range owners {
+		email := name + "@example.test"
+		query, err := dg_ability_encryption.DGQueryValue(email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found dg_ability_user_model.User
+		if err = db.Where("bind_email = ?", query).Take(&found).Error; err != nil || found.UserID != name || found.BindEmail == nil || *found.BindEmail != email {
+			t.Fatalf("encrypted email lookup %d after reopen: %v", i, err)
+		}
+	}
+}
+
+func TestStorageCloseWhileReading(t *testing.T) {
+	dir := dgStorageTestDatabaseDir(t)
 	dg_config.GlobalConfig = &dg_config.FileConfig{StorageCfg: &dg_storage_config.StorageConfig{
 		Primary: "sqlite",
 		Sqlite: &dg_storage_config.StorageSqliteConfig{
 			Enabled:           true,
-			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(t.TempDir(), "close.db")},
+			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(dir, "close.db")},
 		},
 	}}
 	if err := OpenStorage(); err != nil {
@@ -113,12 +168,7 @@ func TestStorageCloseWhileReading(t *testing.T) {
 }
 
 func TestSqliteInstancesStaySeparate(t *testing.T) {
-	dir := t.TempDir()
-	previous := dg_config.GlobalConfig
-	t.Cleanup(func() {
-		_ = CloseStorage()
-		dg_config.GlobalConfig = previous
-	})
+	dir := dgStorageTestDatabaseDir(t)
 	dg_config.GlobalConfig = &dg_config.FileConfig{StorageCfg: &dg_storage_config.StorageConfig{
 		Sqlite: &dg_storage_config.StorageSqliteConfig{
 			Enabled:           true,
@@ -171,15 +221,11 @@ func TestSqliteInstancesStaySeparate(t *testing.T) {
 }
 
 func TestStorageTaskPayloadMigrationKeepsRows(t *testing.T) {
-	previous := dg_config.GlobalConfig
-	t.Cleanup(func() {
-		_ = CloseStorage()
-		dg_config.GlobalConfig = previous
-	})
+	dir := dgStorageTestDatabaseDir(t)
 	dg_config.GlobalConfig = &dg_config.FileConfig{StorageCfg: &dg_storage_config.StorageConfig{
 		Sqlite: &dg_storage_config.StorageSqliteConfig{
 			Enabled:           true,
-			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(t.TempDir(), "migration.db")},
+			GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{DBFilePath: filepath.Join(dir, "migration.db")},
 		},
 	}}
 	if err := OpenStorage(); err != nil {
@@ -216,17 +262,13 @@ func TestStorageTaskPayloadMigrationKeepsRows(t *testing.T) {
 }
 
 func TestSqliteConcurrentReadAndRollback(t *testing.T) {
-	previous := dg_config.GlobalConfig
-	t.Cleanup(func() {
-		_ = CloseStorage()
-		dg_config.GlobalConfig = previous
-	})
+	dir := dgStorageTestDatabaseDir(t)
 	dg_config.GlobalConfig = &dg_config.FileConfig{
 		StorageCfg: &dg_storage_config.StorageConfig{
 			Sqlite: &dg_storage_config.StorageSqliteConfig{
 				Enabled: true,
 				GTORMSqliteConfig: gtbox_orm_sqlite.GTORMSqliteConfig{
-					DBFilePath: filepath.Join(t.TempDir(), "app.db"),
+					DBFilePath: filepath.Join(dir, "app.db"),
 				},
 			},
 		},

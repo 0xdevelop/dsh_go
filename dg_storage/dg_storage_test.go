@@ -109,9 +109,13 @@ func TestDGStorageEmailLookup(t *testing.T) {
 		if err = db.Raw("SELECT bind_email FROM users WHERE user_id = ?", name).Scan(&stored).Error; err != nil {
 			t.Fatal(err)
 		}
+		prefix := 0
+		for prefix < len(query) && prefix < len(stored) && query[prefix] == stored[prefix] {
+			prefix++
+		}
 		var count int64
 		if err = db.Model(&dg_ability_user_model.User{}).Where("bind_email = ?", query).Count(&count).Error; err != nil || count != 1 || query != queryAgain || query != stored {
-			t.Fatalf("encrypted email lookup %d after reopen: rows=%d query_stable=%t query_matches_stored=%t query_len=%d stored_len=%d err=%v", i, count, query == queryAgain, query == stored, len(query), len(stored), err)
+			t.Fatalf("encrypted email lookup %d after reopen: rows=%d query_stable=%t query_matches_stored=%t shared_prefix=%d query_len=%d stored_len=%d err=%v", i, count, query == queryAgain, query == stored, prefix, len(query), len(stored), err)
 		}
 		var found dg_ability_user_model.User
 		if err = db.Where("bind_email = ?", query).Take(&found).Error; err != nil || found.UserID != name || found.BindEmail == nil || *found.BindEmail != email {

@@ -10,11 +10,11 @@ import (
 	"sync"
 
 	"github.com/0xdevelop/dsh_go/dg_config"
-	"github.com/george012/gtbox/gtbox_encryption"
 	"gorm.io/gorm/schema"
 )
 
-const dgCipherPrefix = "dgenc:v1:"
+// DGCipherPrefix 是落库密文的固定前缀。旧数据和新数据都带它，重写时用它把密文和明文分开。
+const DGCipherPrefix = "dgenc:v1:"
 
 var dgRegisterSerializerOnce sync.Once
 
@@ -26,11 +26,29 @@ func DGEnc(value string) (string, error) {
 	if strings.TrimSpace(dg_config.ProjectEncKey) == "" {
 		return "", errors.New("dg_config.ProjectEncKey is empty")
 	}
-	encrypted := gtbox_encryption.GTEnc(value, dg_config.ProjectEncKey)
-	if encrypted == "" {
-		return "", errors.New("gtbox encryption failed")
+	encrypted, err := dgFatalEnc(value, dg_config.ProjectEncKey)
+	if err != nil || encrypted == "" {
+		return "", errors.New("field encryption failed")
 	}
-	return dgCipherPrefix + encrypted, nil
+	return DGCipherPrefix + encrypted, nil
+}
+
+// DGCanonicalCiphertext 把已经落库的密文收成确定性密文。
+// libgtgo 在明文长度模 8 不是 0 或 7 时会把堆上的字节编进末组，同一明文的等值查询会漏。
+// 解密仍停在第一个 0 上，所以旧密文能读出原文，再按 0 填充写回。已经是确定性密文时 changed 为 false。
+func DGCanonicalCiphertext(stored string) (string, bool, error) {
+	if stored == "" || !strings.HasPrefix(stored, DGCipherPrefix) {
+		return stored, false, nil
+	}
+	plain, err := DGDec(stored)
+	if err != nil {
+		return "", false, err
+	}
+	next, err := DGEnc(plain)
+	if err != nil {
+		return "", false, err
+	}
+	return next, next != stored, nil
 }
 
 // DGDec 使用项目密钥解密 SQLite 字段值。
@@ -38,15 +56,15 @@ func DGDec(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	if !strings.HasPrefix(value, dgCipherPrefix) {
+	if !strings.HasPrefix(value, DGCipherPrefix) {
 		return "", errors.New("encrypted SQLite field has an invalid prefix")
 	}
 	if strings.TrimSpace(dg_config.ProjectEncKey) == "" {
 		return "", errors.New("dg_config.ProjectEncKey is empty")
 	}
-	decrypted := gtbox_encryption.GTDec(strings.TrimPrefix(value, dgCipherPrefix), dg_config.ProjectEncKey)
-	if decrypted == "" {
-		return "", errors.New("gtbox decryption failed")
+	decrypted, err := dgFatalDec(strings.TrimPrefix(value, DGCipherPrefix), dg_config.ProjectEncKey)
+	if err != nil || decrypted == "" {
+		return "", errors.New("field decryption failed")
 	}
 	return decrypted, nil
 }

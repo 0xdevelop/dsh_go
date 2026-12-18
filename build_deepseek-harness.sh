@@ -9,7 +9,7 @@ dg_upstream="${dg_tmp}/deepseek-harness"
 dg_runtime_dir="${dg_tmp}/dg_dsh_runtime"
 dg_archive="${project_root}/dg_ability/dg_ability_dsh/dg_runtime/dist/dg_dsh_runtime.tar.gz"
 dg_upstream_url="https://github.com/deepseek-ai/deepseek-harness.git"
-dg_upstream_ref="dsh-v0.3.0-rc.2"
+dg_upstream_ref="dsh-v0.3.0-rc.4"
 
 mkdir -p \
     "${dg_tmp}/corepack" \

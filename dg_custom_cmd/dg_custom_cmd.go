@@ -7,10 +7,6 @@ import (
 	"github.com/0xdevelop/dsh_go/dg_config"
 )
 
-var (
-	customcommands = []string{"version", "go"}
-)
-
 func versionAction(app *dg_config.ExtendApp) {
 	fmt.Printf("  名       字  :  %s\n", app.AppName)
 	fmt.Printf("  包       名  :  %s\n", app.BundleID)
@@ -34,13 +30,26 @@ func HandleCustomCmds(args []string, sApp *dg_config.ExtendApp) {
 	if len(args) == 1 {
 		return
 	}
+	dgAttachParentConsole()
 
 	switch args[1] {
 	case "version":
 		versionAction(sApp)
+	case "help", "-h", "--help":
+		dgHelp()
 	case "seed":
 		if err := seedAction(args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "seed failed: %v\n", err)
+			os.Exit(1)
+		}
+	case "update":
+		if err := dgUpdateAction(args[2:], sApp); err != nil {
+			fmt.Fprintf(os.Stderr, "update: %v\n", err)
+			os.Exit(1)
+		}
+	case "rollback":
+		if err := dgRollbackAction(args[2:], sApp); err != nil {
+			fmt.Fprintf(os.Stderr, "rollback: %v\n", err)
 			os.Exit(1)
 		}
 	case "go":

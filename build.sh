@@ -43,7 +43,9 @@ GetOSType
 function toBuild() {
 
     # 保留准备阶段取得的文件锁，直到编译和打包退出。
-    source "${project_root}/build_prepare.sh"
+    if [[ "${dg_package_only}" != 1 ]]; then
+        source "${project_root}/build_prepare.sh"
+    fi
     mkdir -p "${project_root}/tmp/go-tmp"
     printf 'module github.com/0xdevelop/dsh_go/tmp\n\ngo 1.26.10\n' > "${project_root}/tmp/go.mod"
 
@@ -139,6 +141,7 @@ function toBuild() {
     fi
 
     package_files
+    package_installers
 }
 
 function package_files(){
@@ -403,6 +406,35 @@ function create_mac_resource() {
 }
 
 
+function package_installers() {
+    source "${project_root}/scripts/package_release.sh"
+    local target=""
+    if [[ "${OS_TYPE}" == "Linux" ]]; then
+        target=server
+        if [[ "${DG_DESKTOP:-0}" == "1" ]]; then
+            target=desktop
+        fi
+    fi
+    local os_name
+    os_name=$(echo "${OS_TYPE}" | awk '{print tolower($0)}')
+    package_assets "${os_name}" "${TARGET_ARCH}" "${RUN_MODE}" "${target}"
+    if [[ "${RUN_MODE}" == release && "${OS_TYPE}" == "Linux" && "${target}" == server ]]; then
+        if command -v dpkg-deb >/dev/null && { [[ "${OS_TYPE}" != Linux ]] || command -v dpkg-shlibdeps >/dev/null; }; then
+            package_linux_deb "${TARGET_ARCH}"
+        elif [[ -n ${TARGET_OS:-} ]]; then
+            echo "缺少 Debian 打包工具" >&2
+            return 1
+        else
+            echo "缺少 Debian 打包工具，Linux 服务仅生成 ZIP。" >&2
+        fi
+    elif [[ "${RUN_MODE}" == release && "${OS_TYPE}" == "Darwin" ]]; then
+        package_macos_cask "${assets[0]}"
+    elif [[ "${RUN_MODE}" == release && "${OS_TYPE}" == "Windows" ]]; then
+        package_windows_manifest "${assets[0]}"
+    fi
+    package_verify "${os_name}" "${TARGET_ARCH}" "${target}"
+}
+
 function handlerunMode() {
     if [[ "$1" == "release" || "$1" == "" ]]; then
         RUN_MODE=release
@@ -411,10 +443,14 @@ function handlerunMode() {
     elif [[ "$1" == "debug" ]]; then
         RUN_MODE=debug
     else
-        echo "Usage: bash build.sh [release|test],default with:release"
+        echo "Usage: bash build.sh [--package-only] [release|test],default with:release"
         exit 0
     fi
 }
 
-
-handlerunMode "$1" && toBuild
+dg_package_only=0
+if [[ ${1:-} == --package-only ]]; then
+    dg_package_only=1
+    shift
+fi
+handlerunMode "${1:-}" && toBuild

@@ -283,6 +283,50 @@ async function dgRejectSymlinks(directory: string): Promise<void> {
   }
 }
 
+async function dgFindRuntimePackage(runtimeDir: string, name: string): Promise<string | undefined> {
+  const direct = join(runtimeDir, "node_modules", name);
+  if (await dgExists(join(direct, "package.json"))) return direct;
+  return undefined;
+}
+
+async function dgInstallNativeHelpers(runtimeDir: string): Promise<void> {
+  if (process.platform !== "darwin" && process.platform !== "win32") return;
+  const packageName = process.platform === "darwin" ? "@deepseek-ai/dsh-cua-macos" : "@deepseek-ai/dsh-cua-windows";
+  const packageDir = await dgFindRuntimePackage(runtimeDir, packageName);
+  if (packageDir === undefined) throw new Error(`${packageName} is missing from the runtime`);
+  const prepared = join(packageDir, "native", ".build", "prepared", process.arch);
+  const selectionPath = join(prepared, "selection.json");
+  if (!(await dgExists(selectionPath))) throw new Error(`Computer Use helper selection is missing at ${selectionPath}`);
+  const selection = JSON.parse(await readFile(selectionPath, "utf8")) as { variant?: string; generation?: string };
+  if (selection.variant === "skipped") throw new Error("Computer Use helper build was skipped");
+  if (typeof selection.generation !== "string" || !/^[a-f0-9]{64}$/.test(selection.generation)) {
+    throw new Error(`Computer Use helper selection is invalid at ${selectionPath}`);
+  }
+  const generationDir = join(prepared, selection.generation);
+  if (process.platform === "darwin") {
+    const destination = join(packageDir, "native", "bin", `darwin-${process.arch}`);
+    await rm(destination, { recursive: true, force: true });
+    await mkdir(destination, { recursive: true });
+    await cp(join(prepared, "current.json"), join(destination, "current.json"));
+    await cp(generationDir, join(destination, selection.generation), { recursive: true });
+    const installed = join(destination, selection.generation);
+    const releaseApp = join(installed, "DSH Computer Use.app");
+    const devApp = join(installed, "DSH Computer Use Dev.app");
+    if (!(await dgExists(releaseApp)) && await dgExists(devApp)) await rename(devApp, releaseApp);
+    const executable = join(releaseApp, "Contents", "MacOS", "dsh-cua-native");
+    if (!(await dgExists(executable))) throw new Error(`Computer Use helper executable is missing at ${executable}`);
+  } else {
+    const destination = join(packageDir, "native", "bin", `win-${process.arch}`);
+    await rm(destination, { recursive: true, force: true });
+    await mkdir(destination, { recursive: true });
+    await cp(generationDir, destination, { recursive: true });
+    for (const name of ["dsh-cua-windows.exe", "dsh-app-cast-helper.exe"]) {
+      if (!(await dgExists(join(destination, name)))) throw new Error(`Computer Use helper is missing ${name}`);
+    }
+  }
+  await rm(join(packageDir, "native", ".build"), { recursive: true, force: true });
+}
+
 async function dgCapture(command: string, args: string[]): Promise<string> {
   const process = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "inherit" });
   const output = await new Response(process.stdout).text();
@@ -296,6 +340,7 @@ async function dgMain(): Promise<void> {
   const runtimeDir = dgArgument("--runtime");
   const output = dgArgument("--output");
   const copied = await dgAssembleRuntime(upstream, runtimeDir);
+  await dgInstallNativeHelpers(runtimeDir);
   const entry = join(runtimeDir, "lib", "bin.js");
   if (!(await dgExists(entry))) throw new Error(`DSH CLI entry is missing at ${entry}`);
   await dgRejectSymlinks(runtimeDir);

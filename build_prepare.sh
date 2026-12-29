@@ -31,6 +31,7 @@ if [[ -d tmp/go-mod-cache && ! -L tmp/go-mod-cache ]]; then
     GOMODCACHE="${project_root}/tmp/go-mod-cache" go clean -modcache
 fi
 rm -rf -- tmp/go-cache tmp/go-tmp
+mkdir -p tmp/go-tmp
 
 (
     dg_clean_build_cache

@@ -2,226 +2,201 @@ name: Release_Build
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: ['main']
+    paths: ['changelog/v*.md']
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: 已发布的版本标签
-        required: true
-        type: string
-      target:
-        description: 仅补这个平台的附件
-        required: true
+      operation:
+        description: 仅 full 能发布新版本
         type: choice
-        options: [linux-server, linux-desktop, macos, windows]
+        options: [full, prebuild, release, test, verify, latest, cleanup]
+        default: full
 
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+  OPERATION: ${{ inputs.operation || 'full' }}
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  Prepare:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (startsWith(github.event.head_commit.message, 'Prepare release v') ||
+       startsWith(github.event.head_commit.message, 'Release:--: v') || inputs.operation)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
-      sha: ${{ steps.source.outputs.sha }}
+      sha: ${{ steps.target.outputs.sha }}
+      draft: ${{ steps.target.outputs.draft }}
+      build: ${{ steps.target.outputs.build }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.release_tag) }}
-          persist-credentials: false
-
-      - name: Verify release source
-        id: source
+          fetch-depth: 0
+      - id: target
+        name: Prepare ${{ env.OPERATION }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            gh release view "$RELEASE_TAG" --json tagName
-          fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Step GitHub release
-        if: github.event_name == 'push'
-        uses: ncipollo/release-action@v1
-        with:
-          skipIfReleaseExists: 'true'
-          tag: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG }}
-          bodyFile: changelog/${{ env.RELEASE_TAG }}.md
+        run: bash .github/release.sh prepare
 
   Build:
+    needs: Prepare
+    if: "!cancelled() && needs.Prepare.result == 'success' && needs.Prepare.outputs.build == 'true'"
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ inputs.target && fromJSON(format('["{0}"]', inputs.target)) || fromJSON('["linux-server", "linux-desktop", "macos", "windows"]') }}
-    runs-on: ${{ matrix.target == 'windows' && 'windows-latest' || matrix.target == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
-    needs: release
+        include:
+          - {os: linux, arch: amd64, runner: ubuntu-24.04, target: server, desktop: '0', shell: bash}
+          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: server, desktop: '0', shell: bash}
+          - {os: linux, arch: amd64, runner: ubuntu-24.04, target: desktop, desktop: '1', shell: bash}
+          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: desktop, desktop: '1', shell: bash}
+          - {os: darwin, arch: arm64, runner: macos-latest, target: '', desktop: '1', shell: bash}
+          - {os: windows, arch: amd64, runner: windows-latest, target: '', desktop: '1', shell: 'msys2 {0}'}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    permissions:
+      contents: write
     env:
-      DG_DESKTOP: ${{ matrix.target == 'linux-server' && '0' || '1' }}
+      CGO_ENABLED: '1'
+      TARGET_OS: ${{ matrix.os }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      BUILD_TARGET: ${{ matrix.target }}
+      DG_DESKTOP: ${{ matrix.desktop }}
     steps:
-      - name: CheckOut
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release.outputs.sha }}
+          ref: ${{ needs.Prepare.outputs.sha }}
           persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.26.10'
-
-      - name: Setup Node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: '24'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+          node-version: '24.22.3'
+      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: '1.5.0'
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
         run: |
-          # ubuntu-latest (26.04) ships packages.microsoft.com. That source 403s
-          # and apt then reports it unsigned, so update exits 100 before install.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -name '*microsoft*' -print -delete
           if [[ -f /etc/apt/sources.list ]]; then
             sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
           fi
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config
+          sudo apt-get install -y build-essential cmake pkg-config dpkg-dev zip unzip
           if [[ "${DG_DESKTOP}" == "1" ]]; then
             sudo apt-get install -y libx11-dev libxext-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libxft-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev
           fi
 
-      - name: Install Mesa For Windows
+      - name: Prepare Mesa directory
         if: runner.os == 'Windows'
-        uses: f3d-app/install-mesa-windows-action@v1
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\mesa" | Out-Null
+          "$env:GITHUB_WORKSPACE\mesa" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: f3d-app/install-mesa-windows-action@v1
+        if: runner.os == 'Windows'
         with:
           path: ${{ github.workspace }}/mesa
-
-      - name: Set up MSYS2 environment
+      - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
           path-type: inherit
           install: git util-linux make mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
 
-      - name: Build Project
-        if: runner.os != 'Windows'
-        shell: bash
-        run: &build-packages |
-          set -e
-          chmod a+x ./build.sh
-          bash ./build.sh
-          bash ./build.sh test
-
-      - name: Build Windows packages
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
+      - name: Prepare runtime
+        run: bash ./build_prepare.sh
+      - name: Build release
+        if: runner.os != 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'verify' || env.OPERATION == 'release')
+        run: bash ./build.sh --package-only release
+      - name: Build test
+        if: runner.os != 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'verify' || env.OPERATION == 'test')
+        run: bash ./build.sh --package-only test
+      - name: Build Windows release
+        if: runner.os == 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'verify' || env.OPERATION == 'release')
         env:
           TAR_OPTIONS: --force-local
-          CGO_CFLAGS: &windows-cflags -O2 -g -DUNICODE -D_UNICODE
-        run: *build-packages
-
-      - name: Run Go tests with embedded runtime
-        if: runner.os != 'Windows'
-        shell: bash
-        run: &test-packages |
-          set -e
-          TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 ./...
-          if [[ "${DG_DESKTOP}" == "1" && "${RUNNER_OS}" == "Linux" ]]; then
-            TMPDIR="$PWD/tmp/go-tmp" GOTMPDIR="$PWD/tmp/go-tmp" go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
-          fi
-
-      - name: Run Windows Go tests with embedded runtime
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
+          CGO_CFLAGS: -O2 -g -DUNICODE -D_UNICODE
+        run: bash ./build.sh --package-only release
+      - name: Build Windows test
+        if: runner.os == 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'verify' || env.OPERATION == 'test')
         env:
-          CGO_CFLAGS: *windows-cflags
-        run: *test-packages
-
-      - name: Upload release and test packages
+          TAR_OPTIONS: --force-local
+          CGO_CFLAGS: -O2 -g -DUNICODE -D_UNICODE
+        run: bash ./build.sh --package-only test
+      - name: Run Go tests with embedded runtime
+        if: runner.os != 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'prebuild')
+        env:
+          TMPDIR: ${{ github.workspace }}/tmp/go-tmp
+          GOTMPDIR: ${{ github.workspace }}/tmp/go-tmp
+        run: |
+          go test -count=1 ./...
+          if [[ "${DG_DESKTOP}" == "1" && "${RUNNER_OS}" == "Linux" ]]; then
+            go test -count=1 -tags desktop ./dg_ability/dg_ability_desktop
+          fi
+      - name: Run Windows Go tests with embedded runtime
+        if: runner.os == 'Windows' && (env.OPERATION == 'full' || env.OPERATION == 'prebuild')
+        env:
+          CGO_CFLAGS: -O2 -g -DUNICODE -D_UNICODE
+        run: go test -count=1 ./...
+      - name: Upload and verify draft assets
         shell: bash
+        if: env.OPERATION == 'full'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          packages=(./build/upload_tmp_dir/*"$RELEASE_TAG"*.zip ./build/upload_tmp_dir/*"$RELEASE_TAG"*.dmg)
-          [[ ${#packages[@]} -eq 2 ]]
-          gh release upload "$RELEASE_TAG" "${packages[@]}"
+          DRAFT_ID: ${{ needs.Prepare.outputs.draft }}
+          TARGET_SHA: ${{ needs.Prepare.outputs.sha }}
+        run: bash .github/release.sh upload
+
+  Publish:
+    needs: [Prepare, Build]
+    if: >-
+      !cancelled() && needs.Prepare.result == 'success' &&
+      (needs.Build.result == 'success' || needs.Prepare.outputs.build != 'true') &&
+      (inputs.operation == 'latest' || inputs.operation == 'full' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.Prepare.outputs.sha }}
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ needs.Prepare.outputs.draft }}
+          TARGET_SHA: ${{ needs.Prepare.outputs.sha }}
+        run: bash .github/release.sh publish
 
   RemoveOldRelease:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    needs: Build
+    needs: [Prepare, Publish]
+    if: >-
+      !cancelled() && needs.Prepare.result == 'success' &&
+      (inputs.operation == 'cleanup' ||
+       (needs.Publish.result == 'success' && inputs.operation != 'latest'))
+    continue-on-error: ${{ inputs.operation != 'cleanup' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - name: install github-cli
-        run: |
-          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -name '*microsoft*' -print -delete
-          if [[ -f /etc/apt/sources.list ]]; then
-            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
-          fi
-          type -p curl >/dev/null || sudo apt install curl -y
-          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-          && sudo apt update \
-          && sudo apt install gh -y
-
-      - name: CheckOut
-        uses: actions/checkout@v4
-
-      - name: Set APP_VERSION env
-        run: |
-          APP_VERSION=$(echo ${GITHUB_REF} | rev | cut -d'/' -f 1 | rev ) \
-
-          function get_pre_del_tag {
-              local v_str=$1
-              baseStr=$(echo $v_str | cut -d'.' -f1)
-              base=${baseStr//v/}
-              major=$(echo $v_str | cut -d'.' -f2)
-              minor=$(echo $v_str | cut -d'.' -f3)
-
-              if ((minor>0)); then
-                  minor=$((minor-1))
-              else
-                  minor=999
-                  if ((major>0)); then
-                      major=$((major-1))
-                  else
-                      major=999
-                      if ((base>0)); then
-                          base=$((base-1))
-                      else
-                          echo "Error: Version cannot be decremented."
-                          exit 1
-                      fi
-                  fi
-              fi
-
-              pre_v_no="v${base}.${major}.${minor}"
-              echo $pre_v_no
-          }
-
-          APP_OLD_VERSION=$(get_pre_del_tag $(get_pre_del_tag $APP_VERSION))
-
-          echo "Old version to remove: ${APP_OLD_VERSION}"
-          echo APP_OLD_VERSION=${APP_OLD_VERSION} >> ${GITHUB_ENV}
-
-      - name: Remove Old Release
-        run: |
-          releases=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')
-          if grep -Fxq "$APP_OLD_VERSION" <<< "$releases"; then
-            gh release delete "$APP_OLD_VERSION" -y
-          fi
-          old_tag=$(git ls-remote --refs --tags origin "refs/tags/$APP_OLD_VERSION")
-          if [[ -n "$old_tag" ]]; then
-            git push origin --delete "refs/tags/$APP_OLD_VERSION"
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.Prepare.outputs.sha }}
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.Prepare.outputs.sha }}
+        run: bash .github/release.sh cleanup

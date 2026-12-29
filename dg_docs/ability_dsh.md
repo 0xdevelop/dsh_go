@@ -17,7 +17,7 @@
 
 服务启动复用已有进程封装启动原版 DSH，使用当前工作目录和上游原有环境，不要求登录管理端或创建个人工作区。管理端已有工作区实例操作仍经统一门禁，实例页面使用原版进程自己的地址；管理端退出登录不停止原版进程。
 
-上游源码不入仓。构建时按 `build_deepseek-harness.sh` 固定的版本克隆到 `tmp/deepseek-harness`，编完即删；Go 层只管理内嵌运行时的生命周期，不复制上游 Agent 业务实现。
+上游源码不入仓。构建时按 `build_deepseek-harness.sh` 固定的 `dsh-v0.4.0-rc.1` 克隆到 `tmp/deepseek-harness`，编完即删；Go 层只管理内嵌运行时的生命周期，不复制上游 Agent 业务实现。该版本把 `<DSH_HOME>/storages/workspace.json` 和 `schedule.json` 升到版本 3。若之后可能退回旧版，首次启动前先复制这两份文件。
 
 # 2. 业务流转
 

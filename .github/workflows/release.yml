@@ -56,7 +56,6 @@ jobs:
           - {os: linux, arch: amd64, runner: ubuntu-24.04, target: server, desktop: '0', shell: bash}
           - {os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: server, desktop: '0', shell: bash}
           - {os: linux, arch: amd64, runner: ubuntu-24.04, target: desktop, desktop: '1', shell: bash}
-          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: desktop, desktop: '1', shell: bash}
           - {os: darwin, arch: arm64, runner: macos-latest, target: '', desktop: '1', shell: bash}
           - {os: windows, arch: amd64, runner: windows-latest, target: '', desktop: '1', shell: 'msys2 {0}'}
     runs-on: ${{ matrix.runner }}

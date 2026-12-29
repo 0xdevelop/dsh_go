@@ -289,7 +289,7 @@ async function dgFindRuntimePackage(runtimeDir: string, name: string): Promise<s
   return undefined;
 }
 
-async function dgInstallNativeHelpers(runtimeDir: string): Promise<void> {
+async function dgInstallNativeHelpers(upstream: string, runtimeDir: string): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "win32") return;
   const packageName = process.platform === "darwin" ? "@deepseek-ai/dsh-cua-macos" : "@deepseek-ai/dsh-cua-windows";
   const packageDir = await dgFindRuntimePackage(runtimeDir, packageName);
@@ -320,8 +320,22 @@ async function dgInstallNativeHelpers(runtimeDir: string): Promise<void> {
     await rm(destination, { recursive: true, force: true });
     await mkdir(destination, { recursive: true });
     await cp(generationDir, destination, { recursive: true });
-    for (const name of ["dsh-cua-windows.exe", "dsh-app-cast-helper.exe"]) {
-      if (!(await dgExists(join(destination, name)))) throw new Error(`Computer Use helper is missing ${name}`);
+    if (!(await dgExists(join(destination, "dsh-cua-windows.exe")))) {
+      throw new Error("Computer Use helper is missing dsh-cua-windows.exe");
+    }
+    // 源码构建把窗口捕获 helper 写在 app-cast 包内，安装包要从 CUA 目录读取。
+    const castSource = join(upstream, "packages", "computer-use", "app-cast", "native", "bin", `win32-${process.arch}`);
+    const castHelper = join(castSource, "dsh-app-cast-helper.exe");
+    if (!(await dgExists(castHelper))) {
+      await dgCapture("corepack", ["pnpm", "--dir", join(upstream, "packages", "computer-use", "app-cast"), "run", "build:native"]);
+    }
+    if (!(await dgExists(castHelper))) throw new Error(`Computer Use helper is missing ${castHelper}`);
+    for (const name of ["dsh-app-cast-helper.exe", "dsh-app-cast-helper.json", "dsh-app-cast-helper.LICENSE"]) {
+      const source = join(castSource, name);
+      if (await dgExists(source)) await copyFile(source, join(destination, name));
+    }
+    if (!(await dgExists(join(destination, "dsh-app-cast-helper.exe")))) {
+      throw new Error("Computer Use helper is missing dsh-app-cast-helper.exe");
     }
   }
   await rm(join(packageDir, "native", ".build"), { recursive: true, force: true });
@@ -340,7 +354,7 @@ async function dgMain(): Promise<void> {
   const runtimeDir = dgArgument("--runtime");
   const output = dgArgument("--output");
   const copied = await dgAssembleRuntime(upstream, runtimeDir);
-  await dgInstallNativeHelpers(runtimeDir);
+  await dgInstallNativeHelpers(upstream, runtimeDir);
   const entry = join(runtimeDir, "lib", "bin.js");
   if (!(await dgExists(entry))) throw new Error(`DSH CLI entry is missing at ${entry}`);
   await dgRejectSymlinks(runtimeDir);

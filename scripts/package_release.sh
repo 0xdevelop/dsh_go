@@ -48,8 +48,8 @@ package_release_files() {
     for mode in release test; do
         for arch in amd64 arm64; do
             package_assets linux "$arch" "$mode" server; printf '%s\n' "${assets[@]}"
-            package_assets linux "$arch" "$mode" desktop; printf '%s\n' "${assets[@]}"
         done
+        package_assets linux amd64 "$mode" desktop; printf '%s\n' "${assets[@]}"
         package_assets darwin arm64 "$mode"; printf '%s\n' "${assets[@]}"
         package_assets windows amd64 "$mode"; printf '%s\n' "${assets[@]}"
     done

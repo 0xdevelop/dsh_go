@@ -5,7 +5,7 @@
 | 平台 | 点击下载 | 命令行安装 | 运行方式 |
 | --- | --- | --- | --- |
 | Ubuntu 服务 amd64、arm64 | 对应架构的 `.deb` | APT 本地包，或已收录的 APT 源 | systemd 无桌面服务，程序在 `/dsh_go` |
-| Linux 桌面 amd64、arm64 | 解压 `dsh_go_linux_<架构>_desktop_release_*.zip` | 在图形会话中进入解压目录运行 `./dsh_go/dsh_go` | 带窗口的桌面程序 |
+| Linux 桌面 amd64 | 解压 `dsh_go_linux_amd64_desktop_release_*.zip` | 在图形会话中进入解压目录运行 `./dsh_go/dsh_go` | 带窗口的桌面程序 |
 | macOS Apple Silicon | 打开 `dsh_go_release_*_darwin_arm64.dmg`，把应用拖到“应用程序” | Homebrew Cask 安装同一份 DMG | 带窗口的桌面程序 |
 | Windows x64 | 解压 `dsh_go_release_*_windows_amd64.zip` | WinGet 按清单安装 ZIP 内的 `dsh_go/dsh_go.exe` | 带窗口的桌面程序 |
 

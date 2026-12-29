@@ -27,7 +27,7 @@ import (
 
 const (
 	ProjectName     = "dsh_go"
-	ProjectVersion  = "v0.0.5"
+	ProjectVersion  = "v0.0.6"
 	ProjectBundleID = "com.dsh_go.dsh_go"
 	apiPortDefault  = 17001
 )

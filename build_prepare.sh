@@ -20,7 +20,7 @@ fi
 mkdir -p tmp
 
 dg_clean_build_cache() {
-    rm -rf -- tmp/{deepseek-harness,dg_dsh_runtime,dsh-runtime-stage,dg-node-official} \
+    rm -rf -- tmp/{deepseek-harness,dg_dsh_runtime,dsh-runtime-stage,dg-node-official,dg-app-cast} \
         tmp/{corepack,pnpm-home,pnpm-store,pnpm-tmp,xdg-cache} \
         tmp/{dg,frontend,test-ui}-bun-{tmp,cache}
     rm -f -- tmp/dg_dsh_runtime.[0-9]*.tar{,.gz}

@@ -42,6 +42,43 @@ git clone --depth 1 --branch "${dg_upstream_ref}" "${dg_upstream_url}" "${dg_ups
     corepack pnpm run build
 )
 
+# 上游源码构建不编译窗口捕获 helper。这里直接跑它的 node 脚本，不经过包管理器。
+dg_build_windows_app_cast() {
+    local app_cast="${dg_upstream}/packages/computer-use/app-cast"
+    local arch out vswhere vs vcvars out_win
+    case "$(uname -m)" in
+        x86_64|amd64) arch=x64 ;;
+        *) echo "unsupported Windows arch $(uname -m)" >&2; exit 1 ;;
+    esac
+    out="${dg_tmp}/dg-app-cast/win32-${arch}"
+    rm -rf "${dg_tmp}/dg-app-cast"
+    mkdir -p "${out}"
+    vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+    if [[ ! -x "${vswhere}" ]]; then
+        echo "Visual Studio installer vswhere.exe is missing" >&2
+        exit 1
+    fi
+    vs=$("${vswhere}" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')
+    if [[ -z "${vs}" ]]; then
+        echo "MSVC x64 tools are missing" >&2
+        exit 1
+    fi
+    vcvars="${vs}\\VC\\Auxiliary\\Build\\vcvars64.bat"
+    out_win=$(cygpath -w "${out}")
+    (
+        cd "${app_cast}"
+        MSYS2_ARG_CONV_EXCL='*' cmd.exe /d /c "call \"${vcvars}\" && node native\\build.mjs --arch ${arch} --output-directory \"${out_win}\""
+    )
+    if [[ ! -f "${out}/dsh-app-cast-helper.exe" || ! -f "${out}/dsh-app-cast-helper.json" || ! -f "${out}/dsh-app-cast-helper.LICENSE" ]]; then
+        echo "Computer Use helper is missing app-cast outputs under ${out}" >&2
+        exit 1
+    fi
+}
+
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) dg_build_windows_app_cast ;;
+esac
+
 rm -rf "${dg_runtime_dir}"
 TMPDIR="${dg_tmp}/dg-bun-tmp" \
 BUN_INSTALL_CACHE_DIR="${dg_tmp}/dg-bun-cache" \
